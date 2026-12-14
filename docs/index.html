@@ -3,326 +3,257 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>EZVIZ AI Voice Robot</title>
+  <title>EZVIZ API + YOLO Person Tracker</title>
   <style>
     :root {
-      --bg: #07090f; --panel: #101522; --panel-2: #172033;
-      --border: #25324d; --text: #e8eef8; --muted: #8b9bb4;
-      --accent: #38bdf8; --pink: #f472b6; --lime: #a3e635;
+      --bg: #080b12; --panel: #111723; --panel-2: #172030;
+      --border: #253147; --text: #e8eef8; --muted: #8b9bb4;
+      --accent: #38bdf8; --danger: #ef4444; --ok: #22c55e;
     }
     * { box-sizing: border-box; }
-    body {
-      margin: 0; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif;
-      background: radial-gradient(circle at 50% 20%, #131b2e, var(--bg) 70%);
-      color: var(--text); min-height: 100vh; display: flex; flex-direction: column;
-    }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif; background: var(--bg); color: var(--text); }
     .topbar {
       display: flex; align-items: center; justify-content: space-between;
-      padding: 12px 20px; background: rgba(16, 21, 34, 0.9); border-bottom: 1px solid var(--border);
-      flex-wrap: wrap; gap: 10px;
+      padding: 12px 20px; background: var(--panel); border-bottom: 1px solid var(--border); flex-wrap: wrap; gap: 10px;
     }
     .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; }
     .badge { padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; background: #1e293b; color: var(--accent); }
-    .badge.ok { color: #86efac; background: #14532d; }
-    button {
-      background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
-      border-radius: 9px; padding: 9px 14px; font-size: 13px; font-weight: 700; cursor: pointer;
-    }
-    button:hover { border-color: var(--accent); }
-    button.primary { background: linear-gradient(135deg, #0284c7, #7c3aed); border-color: #38bdf8; }
-    button.live { background: linear-gradient(135deg, #15803d, #0d9488); border-color: var(--lime); color: #ecfccb; }
-
-    .container { max-width: 1080px; width: 100%; margin: 0 auto; padding: 18px; display: flex; flex-direction: column; gap: 16px; }
-    .stage { display: grid; grid-template-columns: 1fr 1.25fr; gap: 16px; }
-    @media (max-width: 820px) { .stage { grid-template-columns: 1fr; } }
-    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 16px; }
-
-    .robot-stage { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; min-height: 270px; }
-    .robot-avatar {
-      width: 150px; height: 150px; border-radius: 30px;
-      background: radial-gradient(circle at 38% 30%, #2b3f6b, #111829 75%);
-      border: 3px solid var(--accent);
-      box-shadow: 0 0 36px rgba(56, 189, 248, 0.2);
-      display: flex; flex-direction: column; align-items: center; justify-content: center;
-      position: relative; transition: transform 0.22s ease, border-color 0.2s;
-    }
-    .robot-avatar.mood-wave, .robot-avatar.mood-excited { border-color: var(--lime); animation: bounceExcited 0.24s ease-in-out 3; }
-    .robot-avatar.mood-curious { border-color: var(--pink); transform: rotate(-10deg); }
-    .robot-avatar.mood-look_left { transform: translateX(-12px) rotate(-6deg); }
-    .robot-avatar.mood-look_right { transform: translateX(12px) rotate(6deg); }
-    .robot-avatar.mood-nod { animation: nodAnim 0.25s ease-in-out 2; }
-    @keyframes bounceExcited { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-14px)} }
-    @keyframes nodAnim { 0%,100%{transform:translateY(0)} 50%{transform:translateY(10px)} }
-
-    .eyes { display: flex; gap: 22px; margin-bottom: 14px; }
-    .eye { width: 32px; height: 32px; border-radius: 50%; background: #060911; border: 2px solid var(--accent); position: relative; overflow: hidden; }
-    .pupil { width: 13px; height: 13px; border-radius: 50%; background: var(--accent); position: absolute; top: 8px; left: 8px; transition: transform 0.12s; }
-    .mouth { width: 46px; height: 10px; border-radius: 8px; background: var(--pink); transition: height 0.08s; }
-    .robot-avatar.speaking .mouth { animation: talkMouth 0.15s infinite alternate; }
-    @keyframes talkMouth { from { height: 6px; } to { height: 20px; } }
-
-    .cam-box { background: #05070b; border: 1px solid var(--border); border-radius: 10px; aspect-ratio: 16/9; overflow: hidden; }
-    .cam-box img { width: 100%; height: 100%; object-fit: contain; display: block; }
-
-    .chat-log {
-      background: #0a0d14; border: 1px solid var(--border); border-radius: 10px;
-      padding: 12px; height: 190px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px;
-    }
-    .msg { padding: 8px 12px; border-radius: 10px; font-size: 13px; max-width: 85%; line-height: 1.4; }
-    .msg.user { align-self: flex-end; background: #0c4a6e; color: #e0f2fe; }
-    .msg.bot { align-self: flex-start; background: var(--panel-2); border: 1px solid var(--border); }
-    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
-    input[type="text"], input[type="password"] {
+    .badge.FOLLOWING { background: rgba(239, 68, 68, 0.2); color: #f87171; border: 1px solid var(--danger); }
+    .badge.ok { background: #14532d; color: #86efac; }
+    .container { max-width: 1200px; margin: 0 auto; padding: 16px 20px 36px; display: flex; flex-direction: column; gap: 16px; }
+    .grid { display: grid; grid-template-columns: 1.5fr 1fr; gap: 16px; }
+    @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 14px; }
+    .card-h { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; margin-bottom: 10px; display: flex; justify-content: space-between; }
+    .video-wrap { background: #04060a; border: 1px solid var(--border); border-radius: 10px; aspect-ratio: 16/9; overflow: hidden; }
+    .video-wrap img { width: 100%; height: 100%; object-fit: contain; display: block; cursor: crosshair; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+    input, select, button {
       background: #0a0d14; color: var(--text); border: 1px solid var(--border);
-      border-radius: 8px; padding: 9px 11px; font-size: 13px;
+      border-radius: 8px; padding: 8px 11px; font-size: 13px;
     }
-    .cam-list { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
-    .cam-pill { font-size: 12px; padding: 6px 10px; border-radius: 8px; background: #0c4a6e; border: 1px solid var(--accent); cursor: pointer; }
+    button { background: var(--panel-2); font-weight: 600; cursor: pointer; }
+    button:hover { border-color: var(--accent); }
+    button.primary { background: #0284c7; border-color: #38bdf8; }
+    button.danger { background: #7f1d1d; border-color: #ef4444; }
+    .pills { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+    .pill { font-size: 12px; padding: 5px 10px; border-radius: 6px; background: var(--panel-2); border: 1px solid var(--border); cursor: pointer; }
+    .pill.locked { border-color: var(--danger); background: rgba(239,68,68,0.2); color: #fca5a5; }
+    .dpad { display: grid; grid-template-columns: repeat(3, 48px); gap: 6px; justify-content: center; margin: 10px 0; }
+    .dpad button { height: 40px; padding: 0; }
   </style>
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
-      <span>🤖 EZVIZ VOICE ROBOT</span>
-      <span id="bridge-badge" class="badge">Connecting...</span>
-      <span id="speaker-badge" class="badge">Speaker: Browser + Cam LAN</span>
+      <span>🎯 EZVIZ API + YOLO TRACKER</span>
+      <span id="mode-badge" class="badge">IDLE</span>
+      <span id="fps-badge" class="badge">0 FPS</span>
+      <span id="ezviz-badge" class="badge">EZVIZ API: Not Logged In</span>
     </div>
-    <div style="display:flex;gap:8px;align-items:center;">
-      <button onclick="discoverCameras()">🔍 Auto-Find Camera</button>
-    </div>
+    <span id="source-status" style="font-size:12px;color:var(--muted);">Connecting...</span>
   </header>
 
   <main class="container">
-    <section class="card" id="discover-card">
-      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-        <span style="font-size:13px;font-weight:700;">Local Network Camera Auto-Discovery (Not Cloud)</span>
-        <span id="discover-status" style="font-size:12px;color:var(--muted);">Ready to scan LAN</span>
+    <section class="card">
+      <div class="card-h">
+        <span>1. Real EZVIZ Cloud API (PTZ + Camera List)</span>
+        <span id="ezviz-msg" style="color:var(--accent);"></span>
       </div>
-      <div id="cam-list" class="cam-list"></div>
       <div class="row">
-        <input id="cam-ip" type="text" placeholder="Camera IP (auto-filled by scan)" style="width:190px;" />
-        <input id="cam-pass" type="text" placeholder="6-char Verification Code" style="width:190px;" />
-        <button class="primary" onclick="connectCamera()">Connect Live Feed &amp; Speaker</button>
+        <input id="ez-email" type="text" placeholder="EZVIZ Account Email" style="flex:1;min-width:170px;" />
+        <input id="ez-pass" type="password" placeholder="EZVIZ Account Password" style="flex:1;min-width:160px;" />
+        <select id="ez-region">
+          <option value="apiieu.ezvizlife.com">Europe (apiieu.ezvizlife.com)</option>
+          <option value="apiius.ezvizlife.com">Americas (apiius.ezvizlife.com)</option>
+          <option value="apiisgp.ezvizlife.com">Asia/SG (apiisgp.ezvizlife.com)</option>
+        </select>
+        <button class="primary" onclick="ezvizLogin()">Login EZVIZ API</button>
       </div>
+      <div id="ez-devices" class="pills"></div>
     </section>
 
-    <section class="stage">
-      <div class="card robot-stage">
-        <div id="robot-avatar" class="robot-avatar">
-          <div class="eyes">
-            <div class="eye"><div class="pupil" id="pl"></div></div>
-            <div class="eye"><div class="pupil" id="pr"></div></div>
-          </div>
-          <div class="mouth"></div>
+    <section class="card">
+      <div class="card-h">
+        <span>2. Video Source &amp; LAN Connection</span>
+        <span id="lan-msg" style="color:var(--muted);"></span>
+      </div>
+      <div class="row" style="margin-bottom:0;">
+        <select id="src-mode">
+          <option value="rtsp">EZVIZ RTSP Camera</option>
+          <option value="webcam">Mac Webcam</option>
+          <option value="simulator">YOLO Simulator</option>
+        </select>
+        <input id="cam-ip" type="text" placeholder="Camera IP (e.g. 192.168.1.117)" style="width:180px;" />
+        <input id="cam-code" type="text" placeholder="6-char Verification Code" style="width:180px;" />
+        <button onclick="discoverLan()">🔍 Scan LAN</button>
+        <button class="primary" onclick="connectSource()">Connect Feed</button>
+      </div>
+      <div id="lan-list" class="pills"></div>
+    </section>
+
+    <section class="grid">
+      <div class="card">
+        <div class="card-h">
+          <span>Live YOLO Feed (Click any person to follow)</span>
+          <span id="ptz-cmd-readout">PTZ (0, 0)</span>
         </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;">
-          <button onclick="doGesture('wave')">👋 Wave</button>
-          <button onclick="doGesture('nod')">👍 Nod</button>
-          <button onclick="doGesture('curious')">🤔 Curious</button>
-          <button onclick="doGesture('excited')">🎉 Excited</button>
-        </div>
-        <div style="display:flex;gap:14px;font-size:12px;color:var(--muted);align-items:center;">
-          <label>Wait: <b id="lbl-wait">800</b>ms <input type="range" min="400" max="2000" step="100" value="800" oninput="waitMs=Number(this.value);document.getElementById('lbl-wait').textContent=this.value" /></label>
-          <label><input type="checkbox" checked onchange="autoMove=this.checked" /> Auto-Move</label>
+        <div class="video-wrap">
+          <img id="live-feed" src="http://127.0.0.1:8000/api/stream/main" alt="YOLO Live Feed" />
         </div>
       </div>
 
       <div class="card">
-        <div style="display:flex;justify-content:space-between;margin-bottom:8px;font-size:12px;color:var(--muted);font-weight:700;">
-          <span>LIVE CAMERA FEED</span>
-          <span id="cam-status">Waiting...</span>
+        <div class="card-h">
+          <span>YOLO Target &amp; EZVIZ PTZ Control</span>
+          <button class="danger" onclick="unlockTarget()">Unlock</button>
         </div>
-        <div class="cam-box">
-          <img id="live-feed" src="http://127.0.0.1:8000/api/stream/main" alt="Live Camera Feed" />
+        <div class="row">
+          <input id="target-name" type="text" value="TARGET" placeholder="Target Name" style="flex:1;" />
+          <button onclick="pushTargetSettings()">Set Name</button>
         </div>
-      </div>
-    </section>
+        <label style="display:flex;justify-content:space-between;font-size:13px;padding:6px 0;">
+          <span>Auto-Follow Largest Person</span>
+          <input id="chk-autofollow" type="checkbox" checked onchange="pushTargetSettings()" />
+        </label>
+        <label style="display:flex;align-items:center;gap:10px;font-size:13px;padding:6px 0;">
+          <span>Speed (<b id="lbl-spd">0.9</b>)</span>
+          <input id="rng-spd" type="range" min="0.2" max="1.0" step="0.05" value="0.9" style="flex:1;" oninput="document.getElementById('lbl-spd').textContent=this.value" onchange="pushTargetSettings()" />
+        </label>
 
-    <section class="card">
-      <div id="chat-log" class="chat-log">
-        <div class="msg bot">Click <b>Start Voice Conversation</b> — I use a real voice model, speak out of the camera/speaker, and auto-move!</div>
-      </div>
-      <div class="row">
-        <button id="btn-mic" class="primary" onclick="toggleMic()">🎙️ Start Voice Conversation</button>
-        <input id="txt-input" type="text" placeholder="Or type anything..." style="flex:1;" onkeydown="if(event.key==='Enter')sendText()" />
-        <button onclick="sendText()">Send</button>
+        <div style="font-size:12px;color:var(--muted);margin-top:8px;">Detected People:</div>
+        <div id="det-pills" class="pills"></div>
+
+        <div class="dpad">
+          <div></div><button onclick="nudge(0, 0.8)">▲</button><div></div>
+          <button onclick="nudge(-0.8, 0)">◀</button><button onclick="ptzHome()">⌂</button><button onclick="nudge(0.8, 0)">▶</button>
+          <div></div><button onclick="nudge(0, -0.8)">▼</button><div></div>
+        </div>
       </div>
     </section>
   </main>
 
   <script>
-    const API = "http://127.0.0.1:8000";
-    let waitMs = 800;
-    let autoMove = true;
-    let micActive = false;
-    let isSpeaking = false;
-    let recognition = null;
-    let pendingTimer = null;
-    let bufferedText = "";
+    const API = location.port === "8000" ? "" : "http://127.0.0.1:8000";
 
-    function appendMsg(role, text, meta = "") {
-      const log = document.getElementById("chat-log");
-      const div = document.createElement("div");
-      div.className = `msg ${role}`;
-      div.textContent = meta ? `${text} (${meta})` : text;
-      log.appendChild(div);
-      log.scrollTop = log.scrollHeight;
-    }
-
-    function playAction(action) {
-      const av = document.getElementById("robot-avatar");
-      av.className = `robot-avatar mood-${action}`;
-      setTimeout(() => { if (!isSpeaking) av.className = "robot-avatar"; }, 1100);
-    }
-
-    function speakRealVoice(text) {
-      const av = document.getElementById("robot-avatar");
-      isSpeaking = true;
-      if (recognition && micActive) { try { recognition.stop(); } catch (_) {} }
-      av.classList.add("speaking");
-
-      const done = () => {
-        av.classList.remove("speaking");
-        isSpeaking = false;
-        if (micActive && recognition) { try { recognition.start(); } catch (_) {} }
-      };
-
-      const audio = new Audio(`${API}/api/robot/tts?text=${encodeURIComponent(text)}`);
-      audio.onended = done;
-      audio.onerror = () => {
-        if ("speechSynthesis" in window) {
-          window.speechSynthesis.cancel();
-          const u = new SpeechSynthesisUtterance(text);
-          u.onend = done; u.onerror = done;
-          window.speechSynthesis.speak(u);
-        } else { done(); }
-      };
-      audio.play().catch(() => audio.onerror());
-    }
-
-    async function askRobot(text) {
-      if (!text.trim()) return;
-      appendMsg("user", text);
-      try {
-        const res = await fetch(`${API}/api/robot/talk`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text })
-        }).then(r => r.json());
-        playAction(res.action || "nod");
-        document.getElementById("speaker-badge").textContent = res.cam_speaker_ok ? "Speaker: Camera LAN!" : "Speaker: Browser + Mac";
-        appendMsg("bot", res.reply, `${res.latency_ms || 0} ms`);
-        speakRealVoice(res.reply);
-      } catch (e) {
-        appendMsg("bot", "Local Mac bridge (port 8000) is offline.");
+    async function api(path, method = "GET", body = null) {
+      const opts = { method, headers: {} };
+      if (body !== null) {
+        opts.headers["Content-Type"] = "application/json";
+        opts.body = JSON.stringify(body);
       }
+      return fetch(`${API}${path}`, opts).then(r => r.json());
     }
 
-    function sendText() {
-      const inp = document.getElementById("txt-input");
-      const v = inp.value.trim();
-      if (!v) return;
-      inp.value = "";
-      askRobot(v);
-    }
-
-    function toggleMic() {
-      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-      const btn = document.getElementById("btn-mic");
-      if (!SR) { alert("Use Chrome or Safari for voice mic."); return; }
-      if (micActive) {
-        micActive = false;
-        if (recognition) recognition.stop();
-        btn.className = "primary";
-        btn.textContent = "🎙️ Start Voice Conversation";
+    async function ezvizLogin() {
+      const email = document.getElementById("ez-email").value.trim();
+      const password = document.getElementById("ez-pass").value;
+      const region = document.getElementById("ez-region").value;
+      if (!email || !password) return alert("Enter EZVIZ account email and password");
+      localStorage.setItem("ez_email", email);
+      document.getElementById("ezviz-msg").textContent = "Logging in...";
+      const res = await api("/api/ezviz/login", "POST", { email, password, region });
+      if (!res.ok) {
+        document.getElementById("ezviz-msg").textContent = res.error || "Login failed";
         return;
       }
-      micActive = true;
-      btn.className = "live";
-      btn.textContent = "👂 Listening (Click to Stop)";
-      recognition = new SR();
-      recognition.continuous = true;
-      recognition.interimResults = true;
-      recognition.onresult = (e) => {
-        const res = e.results[e.results.length - 1];
-        if (!res) return;
-        bufferedText = res[0].transcript.trim();
-        clearTimeout(pendingTimer);
-        if (res.isFinal) {
-          pendingTimer = setTimeout(() => {
-            const toSend = bufferedText;
-            bufferedText = "";
-            if (toSend) askRobot(toSend);
-          }, waitMs);
+      document.getElementById("ezviz-msg").textContent = `Loaded ${res.devices.length} camera(s)`;
+      const wrap = document.getElementById("ez-devices");
+      wrap.innerHTML = "";
+      for (const d of res.devices) {
+        const b = document.createElement("button");
+        b.className = "pill";
+        b.textContent = `${d.name} (${d.serial}) ${d.local_ip ? "- " + d.local_ip : ""}`;
+        b.onclick = () => {
+          if (d.local_ip) document.getElementById("cam-ip").value = d.local_ip;
+          api("/api/ezviz/login", "POST", { email, password, region, serial: d.serial });
+        };
+        wrap.appendChild(b);
+        if (d.local_ip && !document.getElementById("cam-ip").value) {
+          document.getElementById("cam-ip").value = d.local_ip;
         }
-      };
-      recognition.onend = () => { if (micActive && !isSpeaking) { try { recognition.start(); } catch (_) {} } };
-      recognition.start();
-    }
-
-    async function discoverCameras() {
-      const st = document.getElementById("discover-status");
-      const list = document.getElementById("cam-list");
-      st.textContent = "Scanning local Wi-Fi / LAN...";
-      list.innerHTML = "";
-      try {
-        const data = await fetch(`${API}/api/discover`).then(r => r.json());
-        const cams = data.cameras || [];
-        st.textContent = cams.length ? `Found ${cams.length} camera(s)` : "No RTSP/ONVIF cameras found on LAN";
-        for (const c of cams) {
-          const b = document.createElement("button");
-          b.className = "cam-pill";
-          b.textContent = `${c.label}: ${c.ip}`;
-          b.onclick = () => { document.getElementById("cam-ip").value = c.ip; };
-          list.appendChild(b);
-          if (!document.getElementById("cam-ip").value) document.getElementById("cam-ip").value = c.ip;
-        }
-      } catch (_) {
-        st.textContent = "Local bridge offline";
       }
     }
 
-    async function connectCamera() {
+    async function discoverLan() {
+      document.getElementById("lan-msg").textContent = "Scanning LAN...";
+      const res = await api("/api/discover");
+      const wrap = document.getElementById("lan-list");
+      wrap.innerHTML = "";
+      document.getElementById("lan-msg").textContent = `Found ${res.cameras.length} LAN camera(s)`;
+      for (const c of res.cameras) {
+        const b = document.createElement("button");
+        b.className = "pill";
+        b.textContent = `${c.label}: ${c.ip}`;
+        b.onclick = () => { document.getElementById("cam-ip").value = c.ip; };
+        wrap.appendChild(b);
+      }
+    }
+
+    async function connectSource() {
+      const source_mode = document.getElementById("src-mode").value;
       const ip = document.getElementById("cam-ip").value.trim();
-      const password = document.getElementById("cam-pass").value.trim();
-      if (!ip) { alert("Click Auto-Find Camera or enter Camera IP"); return; }
-      localStorage.setItem("ezviz_ip", ip);
-      localStorage.setItem("ezviz_code", password);
-      const res = await fetch(`${API}/api/connect_auto`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ip, password })
-      }).then(r => r.json());
-      document.getElementById("cam-status").textContent = res.ptz_message || "Connected";
+      const password = document.getElementById("cam-code").value.trim();
+      if (ip) localStorage.setItem("ezviz_ip", ip);
+      if (password) localStorage.setItem("ezviz_code", password);
+      const res = await api("/api/connect_auto", "POST", { source_mode, ip, password });
+      document.getElementById("lan-msg").textContent = res.ptz_message || "Updated";
       document.getElementById("live-feed").src = `${API}/api/stream/main?t=${Date.now()}`;
     }
 
-    // Restore saved IP & Verification Code
-    if (localStorage.getItem("ezviz_ip")) document.getElementById("cam-ip").value = localStorage.getItem("ezviz_ip");
-    if (localStorage.getItem("ezviz_code")) document.getElementById("cam-pass").value = localStorage.getItem("ezviz_code");
+    document.getElementById("live-feed").addEventListener("click", (e) => {
+      const r = e.target.getBoundingClientRect();
+      api("/api/target/select", "POST", {
+        norm_x: (e.clientX - r.left) / r.width,
+        norm_y: (e.clientY - r.top) / r.height
+      });
+    });
 
-    async function doGesture(g) {
-      playAction(g);
-      fetch(`${API}/api/robot/gesture/${g}`, { method: "POST" }).catch(() => {});
+    async function pushTargetSettings() {
+      await api("/api/target/settings", "POST", {
+        target_name: document.getElementById("target-name").value,
+        auto_follow: document.getElementById("chk-autofollow").checked,
+        follow_speed: parseFloat(document.getElementById("rng-spd").value)
+      });
     }
 
-    // Autonomous Auto-Move
-    const moves = ["look_left", "look_right", "curious", "nod"];
-    let mIdx = 0;
-    setInterval(() => {
-      if (!autoMove || isSpeaking) return;
-      const g = moves[mIdx++ % moves.length];
-      doGesture(g);
-    }, 4000);
+    function unlockTarget() { api("/api/target/unlock", "POST", {}); }
+    function nudge(pan, tilt) { api("/api/ptz/nudge", "POST", { pan, tilt, duration: 0.3 }); }
+    function ptzHome() { api("/api/ptz/home", "POST", {}); }
 
-    // Check local bridge & auto-scan LAN on startup
-    fetch(`${API}/api/config`).then(r => r.json()).then(() => {
-      document.getElementById("bridge-badge").textContent = "Mac Bridge Connected";
-      document.getElementById("bridge-badge").classList.add("ok");
-      discoverCameras();
-    }).catch(() => {
-      document.getElementById("bridge-badge").textContent = "Bridge Offline";
-    });
+    function connectTelemetry() {
+      const wsBase = API ? API.replace("http", "ws") : `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}`;
+      const ws = new WebSocket(`${wsBase}/ws/telemetry`);
+      ws.onmessage = (ev) => {
+        const t = JSON.parse(ev.data);
+        const mb = document.getElementById("mode-badge");
+        mb.textContent = t.mode || "IDLE";
+        mb.className = `badge ${t.mode || "IDLE"}`;
+        document.getElementById("fps-badge").textContent = `${t.fps || 0} FPS`;
+        document.getElementById("source-status").textContent = t.source_status || "";
+        const eb = document.getElementById("ezviz-badge");
+        eb.textContent = t.ezviz_cloud_connected ? "EZVIZ API: Connected" : "EZVIZ API: Not Logged In";
+        eb.className = `badge ${t.ezviz_cloud_connected ? "ok" : ""}`;
+        if (t.ptz_cmd) document.getElementById("ptz-cmd-readout").textContent = `PTZ (${t.ptz_cmd.pan}, ${t.ptz_cmd.tilt})`;
+
+        const pills = document.getElementById("det-pills");
+        pills.innerHTML = "";
+        for (const d of t.detections || []) {
+          const b = document.createElement("button");
+          b.className = `pill ${d.locked ? "locked" : ""}`;
+          b.textContent = d.locked ? `🎯 ${t.target_name} #${d.track_id}` : `Person #${d.track_id} (${Math.round(d.conf * 100)}%)`;
+          b.onclick = () => api("/api/target/select", "POST", { track_id: d.track_id });
+          pills.appendChild(b);
+        }
+      };
+      ws.onclose = () => setTimeout(connectTelemetry, 1500);
+    }
+
+    if (localStorage.getItem("ez_email")) document.getElementById("ez-email").value = localStorage.getItem("ez_email");
+    if (localStorage.getItem("ezviz_ip")) document.getElementById("cam-ip").value = localStorage.getItem("ezviz_ip");
+    if (localStorage.getItem("ezviz_code")) document.getElementById("cam-code").value = localStorage.getItem("ezviz_code");
+    document.getElementById("live-feed").src = `${API}/api/stream/main`;
+    connectTelemetry();
   </script>
 </body>
 </html>

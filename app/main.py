@@ -3,43 +3,34 @@ from __future__ import annotations
 import asyncio
 import logging
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from .camera import VideoEngine
-from .camera_audio import CameraMicListener
 from .config import AppConfig, load_config, save_config
 from .discovery import discover_cameras
 from .ptz import PTZController
-from .robot import RobotCompanion
+from .yolo_tracker import YoloFollower
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(name)s] %(levelname)s: %(message)s")
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
 cfg = load_config()
 ptz = PTZController()
-engine = VideoEngine(cfg, ptz)
-robot = RobotCompanion(ptz)
-
-
-def _handle_camera_speech(wav_bytes: bytes) -> None:
-    robot.talk_audio(wav_bytes, engine.get_latest_frame(), cfg)
-
-
-cam_mic = CameraMicListener(_handle_camera_speech)
-cam_mic.apply_config(cfg)
+yolo = YoloFollower(cfg, ptz)
+engine = VideoEngine(cfg, ptz, yolo)
 
 if cfg.source_mode == "rtsp" and cfg.camera_ip.strip():
     ptz.connect(cfg.camera_ip, cfg.onvif_port, cfg.username, cfg.password)
 if cfg.ezviz_cloud_email.strip() and cfg.ezviz_cloud_password and cfg.ezviz_device_serial.strip():
     ptz.connect_cloud(cfg.ezviz_cloud_email, cfg.ezviz_cloud_password, cfg.ezviz_cloud_region, cfg.ezviz_device_serial)
 
-app = FastAPI(title="EZVIZ AI Robot Companion")
+app = FastAPI(title="EZVIZ API + YOLO Person Tracker")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -50,16 +41,32 @@ app.add_middleware(
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 
+class EzvizLoginReq(BaseModel):
+    email: str
+    password: str
+    region: str = "apiieu.ezvizlife.com"
+    serial: str = ""
+
+
 class ConnectAutoReq(BaseModel):
-    ip: str
+    source_mode: str = "rtsp"
+    ip: str = ""
     password: str = ""
     username: str = "admin"
     rtsp_port: int = 554
     onvif_port: int = 8000
 
 
-class RobotTalkReq(BaseModel):
-    text: str
+class SelectTargetReq(BaseModel):
+    norm_x: Optional[float] = None
+    norm_y: Optional[float] = None
+    track_id: Optional[int] = None
+
+
+class TargetSettingsReq(BaseModel):
+    target_name: Optional[str] = None
+    auto_follow: Optional[bool] = None
+    follow_speed: Optional[float] = None
 
 
 class NudgeReq(BaseModel):
@@ -78,82 +85,97 @@ async def get_config() -> AppConfig:
     return cfg
 
 
-@app.post("/api/config")
-async def update_config(new_cfg: AppConfig) -> Dict[str, Any]:
-    global cfg
-    old_source = (cfg.source_mode, cfg.camera_ip, cfg.rtsp_port, cfg.rtsp_path, cfg.username, cfg.password, cfg.webcam_index)
-    old_onvif = (cfg.camera_ip, cfg.onvif_port, cfg.username, cfg.password)
-
-    cfg = save_config(new_cfg)
-    cam_mic.apply_config(cfg)
-
-    new_source = (cfg.source_mode, cfg.camera_ip, cfg.rtsp_port, cfg.rtsp_path, cfg.username, cfg.password, cfg.webcam_index)
-    new_onvif = (cfg.camera_ip, cfg.onvif_port, cfg.username, cfg.password)
-
-    if new_source != old_source:
-        engine.apply_config(cfg)
-
-    ptz_msg = "unchanged"
-    if cfg.source_mode == "rtsp" and new_onvif != old_onvif:
-        _, ptz_msg = ptz.connect(cfg.camera_ip, cfg.onvif_port, cfg.username, cfg.password)
-    elif cfg.source_mode != "rtsp":
-        ptz.disconnect()
-        ptz_msg = "simulator/webcam"
-
-    if cfg.ezviz_cloud_email.strip() and cfg.ezviz_cloud_password and cfg.ezviz_device_serial.strip():
-        _, cloud_msg = ptz.connect_cloud(
-            cfg.ezviz_cloud_email, cfg.ezviz_cloud_password, cfg.ezviz_cloud_region, cfg.ezviz_device_serial
-        )
-        ptz_msg = f"{ptz_msg} | {cloud_msg}"
-
-    return {"ok": True, "config": cfg.model_dump(), "ptz_status": ptz_msg}
-
-
 @app.get("/api/discover")
 async def api_discover() -> Dict[str, Any]:
     cams = await asyncio.to_thread(discover_cameras)
     return {"ok": True, "cameras": cams}
 
 
+@app.post("/api/ezviz/login")
+async def ezviz_login(req: EzvizLoginReq) -> Dict[str, Any]:
+    """Logs into the real EZVIZ Cloud API (pyezvizapi), lists cameras, and connects PTZ."""
+    global cfg
+    cfg.ezviz_cloud_email = req.email.strip()
+    cfg.ezviz_cloud_password = req.password
+    cfg.ezviz_cloud_region = req.region.strip() or "apiieu.ezvizlife.com"
+
+    def _login():
+        from pyezvizapi import EzvizClient
+
+        client = EzvizClient(cfg.ezviz_cloud_email, cfg.ezviz_cloud_password, url=cfg.ezviz_cloud_region)
+        client.login()
+        cams = client.load_cameras()
+        devices = []
+        for serial, info in (cams or {}).items():
+            devices.append(
+                {
+                    "serial": serial,
+                    "name": info.get("name", serial),
+                    "local_ip": info.get("local_ip", ""),
+                    "status": info.get("status", 0),
+                }
+            )
+        return devices
+
+    try:
+        devices = await asyncio.to_thread(_login)
+        chosen_serial = req.serial.strip().upper() or (devices[0]["serial"] if devices else "")
+        if chosen_serial:
+            cfg.ezviz_device_serial = chosen_serial
+            save_config(cfg)
+            await asyncio.to_thread(
+                ptz.connect_cloud, cfg.ezviz_cloud_email, cfg.ezviz_cloud_password, cfg.ezviz_cloud_region, chosen_serial
+            )
+        return {"ok": True, "devices": devices, "connected_serial": chosen_serial}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc), "devices": []}
+
+
 @app.post("/api/connect_auto")
 async def api_connect_auto(req: ConnectAutoReq) -> Dict[str, Any]:
     global cfg
-    cfg.source_mode = "rtsp"
-    cfg.camera_ip = req.ip.strip()
-    cfg.password = req.password
+    cfg.source_mode = req.source_mode if req.source_mode in ("rtsp", "webcam", "simulator") else "rtsp"
+    if req.ip.strip():
+        cfg.camera_ip = req.ip.strip()
+    if req.password:
+        cfg.password = req.password
     cfg.username = req.username or "admin"
     cfg.rtsp_port = req.rtsp_port
     cfg.onvif_port = req.onvif_port
-    cfg.camera_speaker_enabled = True
     save_config(cfg)
     engine.apply_config(cfg)
-    cam_mic.apply_config(cfg)
-    ok, ptz_msg = await asyncio.to_thread(ptz.connect, cfg.camera_ip, cfg.onvif_port, cfg.username, cfg.password)
-    return {"ok": ok, "ptz_message": ptz_msg, "ip": cfg.camera_ip}
+    if cfg.source_mode == "rtsp" and cfg.camera_ip:
+        ok, _ = await asyncio.to_thread(ptz.connect, cfg.camera_ip, cfg.onvif_port, cfg.username, cfg.password)
+        msg = "ONVIF PTZ Connected" if ok else "RTSP Feed Selected"
+        return {"ok": True, "ptz_message": msg, "ip": cfg.camera_ip}
+    return {"ok": True, "ptz_message": f"Switched to {cfg.source_mode}", "ip": cfg.camera_ip}
 
 
-@app.post("/api/robot/talk")
-async def robot_talk(req: RobotTalkReq) -> Dict[str, Any]:
-    raw = engine.get_latest_frame()
-    return await asyncio.to_thread(robot.talk, req.text, raw, cfg)
+@app.post("/api/target/select")
+async def select_target(req: SelectTargetReq) -> Dict[str, Any]:
+    if req.track_id is not None:
+        return {"ok": yolo.select_track(req.track_id), "track_id": req.track_id}
+    if req.norm_x is not None and req.norm_y is not None:
+        tid = yolo.select_at(req.norm_x, req.norm_y)
+        return {"ok": tid is not None, "track_id": tid}
+    raise HTTPException(status_code=400, detail="Provide track_id or norm_x/norm_y")
 
 
-@app.post("/api/robot/reset")
-async def robot_reset() -> Dict[str, Any]:
-    robot.clear_history()
+@app.post("/api/target/settings")
+async def target_settings(req: TargetSettingsReq) -> Dict[str, Any]:
+    if req.target_name is not None:
+        yolo.target_name = req.target_name.strip()[:24] or "TARGET"
+    if req.auto_follow is not None:
+        yolo.auto_follow = req.auto_follow
+    if req.follow_speed is not None:
+        yolo.follow_speed = max(0.2, min(1.0, float(req.follow_speed)))
     return {"ok": True}
 
 
-@app.post("/api/robot/gesture/{name}")
-async def robot_gesture(name: str) -> Dict[str, Any]:
-    ptz.perform_gesture(name)
-    return {"ok": True, "gesture": name}
-
-
-@app.get("/api/robot/tts")
-async def robot_tts(text: str = "Hello!") -> Response:
-    mp3 = await asyncio.to_thread(robot.synthesize_mp3, text)
-    return Response(content=mp3, media_type="audio/mpeg")
+@app.post("/api/target/unlock")
+async def unlock_target() -> Dict[str, Any]:
+    yolo.unlock()
+    return {"ok": True}
 
 
 @app.post("/api/ptz/nudge")
@@ -187,10 +209,7 @@ async def ws_telemetry(ws: WebSocket) -> None:
     await ws.accept()
     try:
         while True:
-            data = engine.get_telemetry()
-            data["last_heard"] = robot.last_heard
-            data["last_reply"] = robot.last_reply
-            await ws.send_json(data)
+            await ws.send_json(engine.get_telemetry())
             await asyncio.sleep(0.12)
     except WebSocketDisconnect:
         pass
@@ -200,6 +219,5 @@ async def ws_telemetry(ws: WebSocket) -> None:
 
 @app.on_event("shutdown")
 def on_shutdown() -> None:
-    cam_mic.shutdown()
     engine.shutdown()
     ptz.shutdown()

@@ -12,6 +12,7 @@ import numpy as np
 
 from .config import AppConfig
 from .ptz import PTZController
+from .yolo_tracker import YoloFollower
 
 logger = logging.getLogger("ezviz.camera")
 
@@ -19,17 +20,16 @@ os.environ.setdefault("OPENCV_FFMPEG_CAPTURE_OPTIONS", "rtsp_transport;tcp|fflag
 
 
 class VideoEngine:
-    """Lightweight live camera stream (EZVIZ RTSP, Webcam, or Robot Simulator)."""
+    """Live camera stream + YOLOv8 person detection & EZVIZ PTZ following."""
 
-    def __init__(self, cfg: AppConfig, ptz: PTZController) -> None:
+    def __init__(self, cfg: AppConfig, ptz: PTZController, yolo: YoloFollower) -> None:
         self.cfg = cfg
         self.ptz = ptz
+        self.yolo = yolo
         self._lock = threading.Lock()
         self._source_status: str = "Initializing..."
         self._main_jpg: Optional[bytes] = None
-        self._latest_raw: Optional[np.ndarray] = None
-        self._fps: float = 0.0
-        self._last_ts: float = time.monotonic()
+        self._telemetry: Dict[str, Any] = {"mode": "IDLE", "fps": 0.0, "detections": []}
 
         self._restart_flag = threading.Event()
         self._stop_flag = threading.Event()
@@ -44,24 +44,19 @@ class VideoEngine:
         with self._lock:
             return self._main_jpg
 
-    def get_latest_frame(self) -> Optional[np.ndarray]:
-        with self._lock:
-            return self._latest_raw.copy() if self._latest_raw is not None else None
-
     def get_telemetry(self) -> Dict[str, Any]:
         with self._lock:
-            return {
-                "fps": round(self._fps, 1),
-                "source_mode": self.cfg.source_mode,
-                "source_status": self._source_status,
-                "ptz_connected": self.ptz.connected or self.ptz.cloud_connected,
-                "ptz_pos": {"pan": round(self.ptz.est_pan, 2), "tilt": round(self.ptz.est_tilt, 2)},
-                "ai_provider": self.cfg.ai_provider,
-            }
+            data = dict(self._telemetry)
+            data["source_mode"] = self.cfg.source_mode
+            data["source_status"] = self._source_status
+            data["ptz_connected"] = self.ptz.connected or self.ptz.cloud_connected
+            data["ezviz_cloud_connected"] = self.ptz.cloud_connected
+            data["ptz_pos"] = {"pan": round(self.ptz.est_pan, 2), "tilt": round(self.ptz.est_tilt, 2)}
+            return data
 
     def _open_capture(self) -> Optional[cv2.VideoCapture]:
         if self.cfg.source_mode == "simulator":
-            self._source_status = "Robot Camera Simulator"
+            self._source_status = "Simulator (Demo)"
             return None
 
         if self.cfg.source_mode == "webcam":
@@ -69,17 +64,25 @@ class VideoEngine:
             if cap.isOpened():
                 cap.set(cv2.CAP_PROP_FRAME_WIDTH, 960)
                 cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 540)
-                self._source_status = f"Webcam #{self.cfg.webcam_index}"
+                self._source_status = f"Mac Webcam #{self.cfg.webcam_index}"
                 return cap
             self._source_status = f"Webcam #{self.cfg.webcam_index} unavailable"
             return None
 
         if not self.cfg.camera_ip.strip():
-            self._source_status = "No EZVIZ IP configured"
+            self._source_status = "No Camera IP configured"
             return None
 
         paths = [self.cfg.rtsp_path]
-        for fallback in ("/h264_stream", "/ch1/main/av_stream", "/Streaming/Channels/101"):
+        for fallback in (
+            "/h264/ch1/main/av_stream",
+            "/h264/ch1/sub/av_stream",
+            "/ch1/main/av_stream",
+            "/h264_stream",
+            "/ch1/main",
+            "/h264",
+            "/Streaming/Channels/101",
+        ):
             if fallback not in paths:
                 paths.append(fallback)
 
@@ -94,25 +97,24 @@ class VideoEngine:
                     return cap
             cap.release()
 
-        self._source_status = f"RTSP failed ({self.cfg.camera_ip}:{self.cfg.rtsp_port})"
+        self._source_status = f"RTSP 404/Blocked ({self.cfg.camera_ip}:{self.cfg.rtsp_port})"
         return None
 
     def _generate_sim_frame(self, t: float) -> np.ndarray:
         w, h = 640, 360
         frame = np.zeros((h, w, 3), dtype=np.uint8)
-        frame[:] = (18, 24, 34)
+        frame[:] = (22, 28, 38)
         cam_x = self.ptz.est_pan * 180.0
         cam_y = -self.ptz.est_tilt * 110.0
 
-        cx = int(w // 2 - cam_x)
-        cy = int(h // 2 - cam_y)
-        cv2.rectangle(frame, (cx - 180, cy - 110), (cx + 180, cy + 110), (38, 52, 74), 4)
-        # Friendly person silhouette in view
-        px = int(cx + math.sin(t * 0.8) * 30)
-        py = int(cy + 10)
-        cv2.circle(frame, (px, py - 45), 18, (200, 180, 165), -1)
-        cv2.rectangle(frame, (px - 22, py - 24), (px + 22, py + 45), (50, 110, 200), -1)
-        cv2.putText(frame, f"PTZ ({self.ptz.est_pan:+.2f}, {self.ptz.est_tilt:+.2f})", (12, 26), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (56, 189, 248), 2)
+        world_x = math.sin(t * 0.7) * 200.0
+        px = int(w // 2 + world_x - cam_x)
+        py = int(h // 2 + 10 - cam_y * 0.5)
+        cv2.circle(frame, (px, py - 48), 18, (200, 180, 165), -1)
+        cv2.rectangle(frame, (px - 22, py - 28), (px + 22, py + 48), (45, 105, 195), -1)
+        stride = int(math.sin(t * 5.0) * 10)
+        cv2.line(frame, (px - 10, py + 48), (px - 12 - stride, py + 105), (35, 35, 55), 12)
+        cv2.line(frame, (px + 10, py + 48), (px + 12 + stride, py + 105), (35, 35, 55), 12)
         return frame
 
     def _run_loop(self) -> None:
@@ -132,7 +134,7 @@ class VideoEngine:
             frame: Optional[np.ndarray] = None
             if self.cfg.source_mode == "simulator":
                 frame = self._generate_sim_frame(time.monotonic())
-                time.sleep(0.04)
+                time.sleep(0.03)
             else:
                 if cap is None or not cap.isOpened():
                     if time.monotonic() - last_open >= 3.0:
@@ -155,16 +157,12 @@ class VideoEngine:
             if frame is None:
                 continue
 
-            now = time.monotonic()
-            dt = max(0.001, now - self._last_ts)
-            self._last_ts = now
-            self._fps = 0.85 * self._fps + 0.15 * (1.0 / dt) if self._fps > 0 else (1.0 / dt)
-
-            ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 80])
+            hud, telemetry = self.yolo.process_frame(frame)
+            ok, buf = cv2.imencode(".jpg", hud, [cv2.IMWRITE_JPEG_QUALITY, 82])
             with self._lock:
-                self._latest_raw = frame
                 if ok:
                     self._main_jpg = buf.tobytes()
+                self._telemetry = telemetry
 
         if cap is not None:
             cap.release()
@@ -172,7 +170,8 @@ class VideoEngine:
     def _placeholder(self, msg: str) -> np.ndarray:
         img = np.zeros((360, 640, 3), dtype=np.uint8)
         img[:] = (14, 18, 26)
-        cv2.putText(img, msg, (28, 180), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (56, 189, 248), 2)
+        cv2.putText(img, msg, (28, 175), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (56, 189, 248), 2)
+        cv2.putText(img, "Switch to Mac Webcam or enable RTSP in EZVIZ app", (28, 215), cv2.FONT_HERSHEY_SIMPLEX, 0.48, (150, 165, 180), 1)
         return img
 
     def shutdown(self) -> None:

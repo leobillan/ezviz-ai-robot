@@ -3,137 +3,257 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>EZVIZ AI Robot</title>
-  <link rel="stylesheet" href="/static/style.css" />
+  <title>EZVIZ API + YOLO Person Tracker</title>
+  <style>
+    :root {
+      --bg: #080b12; --panel: #111723; --panel-2: #172030;
+      --border: #253147; --text: #e8eef8; --muted: #8b9bb4;
+      --accent: #38bdf8; --danger: #ef4444; --ok: #22c55e;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif; background: var(--bg); color: var(--text); }
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 12px 20px; background: var(--panel); border-bottom: 1px solid var(--border); flex-wrap: wrap; gap: 10px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; }
+    .badge { padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; background: #1e293b; color: var(--accent); }
+    .badge.FOLLOWING { background: rgba(239, 68, 68, 0.2); color: #f87171; border: 1px solid var(--danger); }
+    .badge.ok { background: #14532d; color: #86efac; }
+    .container { max-width: 1200px; margin: 0 auto; padding: 16px 20px 36px; display: flex; flex-direction: column; gap: 16px; }
+    .grid { display: grid; grid-template-columns: 1.5fr 1fr; gap: 16px; }
+    @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 14px; }
+    .card-h { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; margin-bottom: 10px; display: flex; justify-content: space-between; }
+    .video-wrap { background: #04060a; border: 1px solid var(--border); border-radius: 10px; aspect-ratio: 16/9; overflow: hidden; }
+    .video-wrap img { width: 100%; height: 100%; object-fit: contain; display: block; cursor: crosshair; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+    input, select, button {
+      background: #0a0d14; color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 8px 11px; font-size: 13px;
+    }
+    button { background: var(--panel-2); font-weight: 600; cursor: pointer; }
+    button:hover { border-color: var(--accent); }
+    button.primary { background: #0284c7; border-color: #38bdf8; }
+    button.danger { background: #7f1d1d; border-color: #ef4444; }
+    .pills { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+    .pill { font-size: 12px; padding: 5px 10px; border-radius: 6px; background: var(--panel-2); border: 1px solid var(--border); cursor: pointer; }
+    .pill.locked { border-color: var(--danger); background: rgba(239,68,68,0.2); color: #fca5a5; }
+    .dpad { display: grid; grid-template-columns: repeat(3, 48px); gap: 6px; justify-content: center; margin: 10px 0; }
+    .dpad button { height: 40px; padding: 0; }
+  </style>
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
-      <span>🤖 EZVIZ AI ROBOT</span>
-      <span id="latency-badge" class="badge">-- ms</span>
-      <span id="provider-badge" class="badge">ollama</span>
-      <span id="ptz-badge" class="badge">PTZ: Sim</span>
+      <span>🎯 EZVIZ API + YOLO TRACKER</span>
+      <span id="mode-badge" class="badge">IDLE</span>
+      <span id="fps-badge" class="badge">0 FPS</span>
+      <span id="ezviz-badge" class="badge">EZVIZ API: Not Logged In</span>
     </div>
-    <div class="top-actions">
-      <button onclick="resetChat()">🔄 New Chat</button>
-      <button class="primary" onclick="openSettings()">⚙️ Settings</button>
-    </div>
+    <span id="source-status" style="font-size:12px;color:var(--muted);">Connecting...</span>
   </header>
 
   <main class="container">
-    <section class="stage-grid">
-      <div class="card robot-stage">
-        <div id="robot-avatar" class="robot-avatar">
-          <div class="robot-antenna"></div>
-          <div class="robot-eyes">
-            <div class="robot-eye"><div class="robot-pupil" id="pupil-l"></div></div>
-            <div class="robot-eye"><div class="robot-pupil" id="pupil-r"></div></div>
-          </div>
-          <div class="robot-mouth"></div>
+    <section class="card">
+      <div class="card-h">
+        <span>1. Real EZVIZ Cloud API (PTZ + Camera List)</span>
+        <span id="ezviz-msg" style="color:var(--accent);"></span>
+      </div>
+      <div class="row">
+        <input id="ez-email" type="text" placeholder="EZVIZ Account Email" style="flex:1;min-width:170px;" />
+        <input id="ez-pass" type="password" placeholder="EZVIZ Account Password" style="flex:1;min-width:160px;" />
+        <select id="ez-region">
+          <option value="apiieu.ezvizlife.com">Europe (apiieu.ezvizlife.com)</option>
+          <option value="apiius.ezvizlife.com">Americas (apiius.ezvizlife.com)</option>
+          <option value="apiisgp.ezvizlife.com">Asia/SG (apiisgp.ezvizlife.com)</option>
+        </select>
+        <button class="primary" onclick="ezvizLogin()">Login EZVIZ API</button>
+      </div>
+      <div id="ez-devices" class="pills"></div>
+    </section>
+
+    <section class="card">
+      <div class="card-h">
+        <span>2. Video Source &amp; LAN Connection</span>
+        <span id="lan-msg" style="color:var(--muted);"></span>
+      </div>
+      <div class="row" style="margin-bottom:0;">
+        <select id="src-mode">
+          <option value="rtsp">EZVIZ RTSP Camera</option>
+          <option value="webcam">Mac Webcam</option>
+          <option value="simulator">YOLO Simulator</option>
+        </select>
+        <input id="cam-ip" type="text" placeholder="Camera IP (e.g. 192.168.1.117)" style="width:180px;" />
+        <input id="cam-code" type="text" placeholder="6-char Verification Code" style="width:180px;" />
+        <button onclick="discoverLan()">🔍 Scan LAN</button>
+        <button class="primary" onclick="connectSource()">Connect Feed</button>
+      </div>
+      <div id="lan-list" class="pills"></div>
+    </section>
+
+    <section class="grid">
+      <div class="card">
+        <div class="card-h">
+          <span>Live YOLO Feed (Click any person to follow)</span>
+          <span id="ptz-cmd-readout">PTZ (0, 0)</span>
         </div>
-        <div class="gesture-bar">
-          <button onclick="doGesture('wave')">👋 Wave</button>
-          <button onclick="doGesture('nod')">👍 Nod</button>
-          <button onclick="doGesture('curious')">🤔 Curious</button>
-          <button onclick="doGesture('excited')">🎉 Excited</button>
-          <button onclick="ptzHome()">⌂ Home</button>
+        <div class="video-wrap">
+          <img id="live-feed" src="http://127.0.0.1:8000/api/stream/main" alt="YOLO Live Feed" />
         </div>
       </div>
 
       <div class="card">
-        <div class="card-header">
-          <span>Camera View</span>
-          <span id="source-status" style="font-size:11px;">Connecting...</span>
+        <div class="card-h">
+          <span>YOLO Target &amp; EZVIZ PTZ Control</span>
+          <button class="danger" onclick="unlockTarget()">Unlock</button>
         </div>
-        <div class="video-wrap">
-          <img id="main-stream" src="/api/stream/main" alt="Camera Feed" />
+        <div class="row">
+          <input id="target-name" type="text" value="TARGET" placeholder="Target Name" style="flex:1;" />
+          <button onclick="pushTargetSettings()">Set Name</button>
         </div>
-      </div>
-    </section>
+        <label style="display:flex;justify-content:space-between;font-size:13px;padding:6px 0;">
+          <span>Auto-Follow Largest Person</span>
+          <input id="chk-autofollow" type="checkbox" checked onchange="pushTargetSettings()" />
+        </label>
+        <label style="display:flex;align-items:center;gap:10px;font-size:13px;padding:6px 0;">
+          <span>Speed (<b id="lbl-spd">0.9</b>)</span>
+          <input id="rng-spd" type="range" min="0.2" max="1.0" step="0.05" value="0.9" style="flex:1;" oninput="document.getElementById('lbl-spd').textContent=this.value" onchange="pushTargetSettings()" />
+        </label>
 
-    <section class="card">
-      <div class="card-header">
-        <span>Fluid Voice Conversation</span>
-        <span id="mic-status" style="font-size:11px;color:var(--muted);">Mic Off</span>
-      </div>
-      <div id="chat-log" class="chat-log">
-        <div class="msg bot">Click <b>Start Conversation</b> and talk naturally — I respond in under a second and move with you!</div>
-      </div>
-      <div class="row" style="margin-top:12px;margin-bottom:0;">
-        <button id="btn-mic" class="primary" onclick="toggleMic()">🎙️ Start Conversation</button>
-        <input id="robot-text-input" type="text" placeholder="Or type anything..." style="flex:1;" onkeydown="if(event.key==='Enter')sendRobotText()" />
-        <button onclick="sendRobotText()">Send</button>
+        <div style="font-size:12px;color:var(--muted);margin-top:8px;">Detected People:</div>
+        <div id="det-pills" class="pills"></div>
+
+        <div class="dpad">
+          <div></div><button onclick="nudge(0, 0.8)">▲</button><div></div>
+          <button onclick="nudge(-0.8, 0)">◀</button><button onclick="ptzHome()">⌂</button><button onclick="nudge(0.8, 0)">▶</button>
+          <div></div><button onclick="nudge(0, -0.8)">▼</button><div></div>
+        </div>
       </div>
     </section>
   </main>
 
-  <dialog id="settings-dialog">
-    <h3 style="margin-top:0;">AI Robot & Camera Settings</h3>
-    <div class="form-grid">
-      <div class="form-field full">
-        <label>AI Brain (Speed & Cloud)</label>
-        <select id="cfg-ai-provider">
-          <option value="ollama">Local Fast Model (Ollama &lt;1s)</option>
-          <option value="gemini">Cloud AI (Google Gemini Flash-Lite)</option>
-        </select>
-      </div>
-      <div class="form-field">
-        <label>Ollama Model</label>
-        <input id="cfg-ollama-model" type="text" value="llama3.2:latest" />
-      </div>
-      <div class="form-field">
-        <label>Ollama URL</label>
-        <input id="cfg-ollama-url" type="text" value="http://127.0.0.1:11434" />
-      </div>
-      <div class="form-field full">
-        <label>Gemini API Key (<a href="https://aistudio.google.com/apikey" target="_blank" style="color:var(--accent);">Get key</a>)</label>
-        <input id="cfg-gemini-key" type="password" placeholder="AIza..." />
-      </div>
+  <script>
+    const API = location.port === "8000" ? "" : "http://127.0.0.1:8000";
 
-      <div class="form-field full">
-        <label>Camera Source</label>
-        <select id="cfg-source">
-          <option value="rtsp">EZVIZ C6 / H6c (RTSP + ONVIF)</option>
-          <option value="webcam">Webcam</option>
-          <option value="simulator">Robot Simulator</option>
-        </select>
-      </div>
-      <div class="form-field">
-        <label>Camera IP</label>
-        <input id="cfg-ip" type="text" placeholder="192.168.1.45" />
-      </div>
-      <div class="form-field">
-        <label>Verification Code</label>
-        <input id="cfg-pass" type="password" placeholder="6-char code" />
-      </div>
-      <div class="form-field">
-        <label>EZVIZ Cloud Email (100km PTZ)</label>
-        <input id="cfg-cloud-email" type="text" placeholder="you@example.com" />
-      </div>
-      <div class="form-field">
-        <label>EZVIZ Cloud Password</label>
-        <input id="cfg-cloud-pass" type="password" />
-      </div>
-      <div class="form-field">
-        <label>Device Serial</label>
-        <input id="cfg-cloud-serial" type="text" placeholder="9-char serial" />
-      </div>
-      <div class="form-field">
-        <label>Cloud Region</label>
-        <input id="cfg-cloud-region" type="text" value="apiieu.ezvizlife.com" />
-      </div>
-      <div class="form-field full">
-        <label style="display:flex;align-items:center;gap:8px;flex-direction:row;">
-          <input id="cfg-cam-mic" type="checkbox" /> Listen from Camera Built-in Mic (RTSP Audio)
-        </label>
-      </div>
-    </div>
-    <div class="row" style="justify-content:flex-end;margin-top:14px;">
-      <button onclick="document.getElementById('settings-dialog').close()">Cancel</button>
-      <button class="primary" onclick="saveSettings()">Save & Apply</button>
-    </div>
-  </dialog>
+    async function api(path, method = "GET", body = null) {
+      const opts = { method, headers: {} };
+      if (body !== null) {
+        opts.headers["Content-Type"] = "application/json";
+        opts.body = JSON.stringify(body);
+      }
+      return fetch(`${API}${path}`, opts).then(r => r.json());
+    }
 
-  <script src="/static/app.js"></script>
+    async function ezvizLogin() {
+      const email = document.getElementById("ez-email").value.trim();
+      const password = document.getElementById("ez-pass").value;
+      const region = document.getElementById("ez-region").value;
+      if (!email || !password) return alert("Enter EZVIZ account email and password");
+      localStorage.setItem("ez_email", email);
+      document.getElementById("ezviz-msg").textContent = "Logging in...";
+      const res = await api("/api/ezviz/login", "POST", { email, password, region });
+      if (!res.ok) {
+        document.getElementById("ezviz-msg").textContent = res.error || "Login failed";
+        return;
+      }
+      document.getElementById("ezviz-msg").textContent = `Loaded ${res.devices.length} camera(s)`;
+      const wrap = document.getElementById("ez-devices");
+      wrap.innerHTML = "";
+      for (const d of res.devices) {
+        const b = document.createElement("button");
+        b.className = "pill";
+        b.textContent = `${d.name} (${d.serial}) ${d.local_ip ? "- " + d.local_ip : ""}`;
+        b.onclick = () => {
+          if (d.local_ip) document.getElementById("cam-ip").value = d.local_ip;
+          api("/api/ezviz/login", "POST", { email, password, region, serial: d.serial });
+        };
+        wrap.appendChild(b);
+        if (d.local_ip && !document.getElementById("cam-ip").value) {
+          document.getElementById("cam-ip").value = d.local_ip;
+        }
+      }
+    }
+
+    async function discoverLan() {
+      document.getElementById("lan-msg").textContent = "Scanning LAN...";
+      const res = await api("/api/discover");
+      const wrap = document.getElementById("lan-list");
+      wrap.innerHTML = "";
+      document.getElementById("lan-msg").textContent = `Found ${res.cameras.length} LAN camera(s)`;
+      for (const c of res.cameras) {
+        const b = document.createElement("button");
+        b.className = "pill";
+        b.textContent = `${c.label}: ${c.ip}`;
+        b.onclick = () => { document.getElementById("cam-ip").value = c.ip; };
+        wrap.appendChild(b);
+      }
+    }
+
+    async function connectSource() {
+      const source_mode = document.getElementById("src-mode").value;
+      const ip = document.getElementById("cam-ip").value.trim();
+      const password = document.getElementById("cam-code").value.trim();
+      if (ip) localStorage.setItem("ezviz_ip", ip);
+      if (password) localStorage.setItem("ezviz_code", password);
+      const res = await api("/api/connect_auto", "POST", { source_mode, ip, password });
+      document.getElementById("lan-msg").textContent = res.ptz_message || "Updated";
+      document.getElementById("live-feed").src = `${API}/api/stream/main?t=${Date.now()}`;
+    }
+
+    document.getElementById("live-feed").addEventListener("click", (e) => {
+      const r = e.target.getBoundingClientRect();
+      api("/api/target/select", "POST", {
+        norm_x: (e.clientX - r.left) / r.width,
+        norm_y: (e.clientY - r.top) / r.height
+      });
+    });
+
+    async function pushTargetSettings() {
+      await api("/api/target/settings", "POST", {
+        target_name: document.getElementById("target-name").value,
+        auto_follow: document.getElementById("chk-autofollow").checked,
+        follow_speed: parseFloat(document.getElementById("rng-spd").value)
+      });
+    }
+
+    function unlockTarget() { api("/api/target/unlock", "POST", {}); }
+    function nudge(pan, tilt) { api("/api/ptz/nudge", "POST", { pan, tilt, duration: 0.3 }); }
+    function ptzHome() { api("/api/ptz/home", "POST", {}); }
+
+    function connectTelemetry() {
+      const wsBase = API ? API.replace("http", "ws") : `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}`;
+      const ws = new WebSocket(`${wsBase}/ws/telemetry`);
+      ws.onmessage = (ev) => {
+        const t = JSON.parse(ev.data);
+        const mb = document.getElementById("mode-badge");
+        mb.textContent = t.mode || "IDLE";
+        mb.className = `badge ${t.mode || "IDLE"}`;
+        document.getElementById("fps-badge").textContent = `${t.fps || 0} FPS`;
+        document.getElementById("source-status").textContent = t.source_status || "";
+        const eb = document.getElementById("ezviz-badge");
+        eb.textContent = t.ezviz_cloud_connected ? "EZVIZ API: Connected" : "EZVIZ API: Not Logged In";
+        eb.className = `badge ${t.ezviz_cloud_connected ? "ok" : ""}`;
+        if (t.ptz_cmd) document.getElementById("ptz-cmd-readout").textContent = `PTZ (${t.ptz_cmd.pan}, ${t.ptz_cmd.tilt})`;
+
+        const pills = document.getElementById("det-pills");
+        pills.innerHTML = "";
+        for (const d of t.detections || []) {
+          const b = document.createElement("button");
+          b.className = `pill ${d.locked ? "locked" : ""}`;
+          b.textContent = d.locked ? `🎯 ${t.target_name} #${d.track_id}` : `Person #${d.track_id} (${Math.round(d.conf * 100)}%)`;
+          b.onclick = () => api("/api/target/select", "POST", { track_id: d.track_id });
+          pills.appendChild(b);
+        }
+      };
+      ws.onclose = () => setTimeout(connectTelemetry, 1500);
+    }
+
+    if (localStorage.getItem("ez_email")) document.getElementById("ez-email").value = localStorage.getItem("ez_email");
+    if (localStorage.getItem("ezviz_ip")) document.getElementById("cam-ip").value = localStorage.getItem("ezviz_ip");
+    if (localStorage.getItem("ezviz_code")) document.getElementById("cam-code").value = localStorage.getItem("ezviz_code");
+    document.getElementById("live-feed").src = `${API}/api/stream/main`;
+    connectTelemetry();
+  </script>
 </body>
 </html>
