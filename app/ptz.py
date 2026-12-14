@@ -158,15 +158,22 @@ class PTZController:
             self._target_vel = (0.0, 0.0, 0.0)
 
     def wave_hello(self) -> None:
-        """Performs a cute 'hello hello' double-nod & wave gesture on the PTZ camera."""
-        def _run_wave() -> None:
-            steps = [
-                (0.0, 0.75, 0.22),
-                (0.0, -0.75, 0.22),
-                (0.65, 0.45, 0.20),
-                (-0.65, -0.45, 0.20),
-                (0.0, 0.0, 0.05),
-            ]
+        self.perform_gesture("wave")
+
+    def perform_gesture(self, gesture: str) -> None:
+        """Executes expressive PTZ camera movements synchronized with AI conversation."""
+        gestures = {
+            "wave": [(0.0, 0.7, 0.18), (0.0, -0.7, 0.18), (0.65, 0.4, 0.18), (-0.65, -0.4, 0.18)],
+            "nod": [(0.0, 0.65, 0.15), (0.0, -0.65, 0.15), (0.0, 0.5, 0.12), (0.0, -0.5, 0.12)],
+            "shake": [(-0.7, 0.0, 0.14), (0.7, 0.0, 0.16), (-0.7, 0.0, 0.14), (0.7, 0.0, 0.12)],
+            "curious": [(0.5, 0.45, 0.22), (-0.5, -0.45, 0.22)],
+            "excited": [(0.0, 0.85, 0.14), (0.6, -0.6, 0.14), (-0.6, 0.6, 0.14), (0.0, -0.85, 0.14)],
+            "look_left": [(-0.75, 0.0, 0.28), (0.75, 0.0, 0.28)],
+            "look_right": [(0.75, 0.0, 0.28), (-0.75, 0.0, 0.28)],
+        }
+        steps = gestures.get(gesture.lower(), gestures["nod"])
+
+        def _run() -> None:
             for pan, tilt, dur in steps:
                 with self._lock:
                     self._nudge_until = time.monotonic() + dur + 0.05
@@ -174,7 +181,7 @@ class PTZController:
                 time.sleep(dur)
             self.stop_motion()
 
-        threading.Thread(target=_run_wave, daemon=True).start()
+        threading.Thread(target=_run, daemon=True).start()
 
     def go_home(self) -> Tuple[bool, str]:
         self.stop_motion()

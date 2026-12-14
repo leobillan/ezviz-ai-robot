@@ -3,187 +3,192 @@ from __future__ import annotations
 import io
 import logging
 import os
-import subprocess
-from typing import Any, Dict, Optional
+import re
+import time
+from collections import deque
+from typing import Any, Deque, Dict, List, Optional, Tuple
 
 import cv2
 import numpy as np
+import requests
 
 from .config import AppConfig
 from .ptz import PTZController
 
 logger = logging.getLogger("ezviz.robot")
 
-GREETING_WORDS = ("hello", "hi", "hey", "yo", "bonjour", "salut", "coucou", "hola")
+ACTION_RE = re.compile(r"\[?\b(WAVE|NOD|SHAKE|CURIOUS|EXCITED|LOOK_LEFT|LOOK_RIGHT)\b\]?")
+
+SYSTEM_PROMPT = (
+    "You are a lively, expressive little AI robot mounted on a pan-tilt camera. "
+    "You are having a real-time, fluid voice conversation with the user. "
+    "Reply in 1 to 2 short, natural spoken sentences (no markdown, no emojis, no bullet points). "
+    "At the very end of your reply, include exactly one movement tag from: "
+    "[WAVE], [NOD], [SHAKE], [CURIOUS], [EXCITED], [LOOK_LEFT], [LOOK_RIGHT] "
+    "matching the emotion of your reply (use [WAVE] for greetings)."
+)
+
+
+def _extract_action(text: str) -> Tuple[str, str]:
+    m = ACTION_RE.search(text)
+    action = m.group(1).lower() if m else "nod"
+    clean = ACTION_RE.sub("", text).strip()
+    return clean, action
 
 
 class RobotCompanion:
-    """Multimodal AI robot companion powered by Google Gemini (cloud-ready)."""
+    """Sub-second fluid conversational AI robot (Ollama local + Gemini cloud)."""
 
     def __init__(self, ptz: PTZController) -> None:
         self.ptz = ptz
+        self.history: Deque[Dict[str, str]] = deque(maxlen=14)
         self.last_reply: str = ""
         self.last_heard: str = ""
+
+    def clear_history(self) -> None:
+        self.history.clear()
 
     def talk(
         self,
         user_text: str,
         frame: Optional[np.ndarray],
-        telemetry: Dict[str, Any],
         cfg: AppConfig,
     ) -> Dict[str, Any]:
         text = (user_text or "").strip()
         if not text:
-            return {"ok": False, "reply": "I didn't catch that.", "wave": False}
+            return {"ok": False, "reply": "I didn't catch that.", "action": "curious", "latency_ms": 0}
 
+        t0 = time.monotonic()
         self.last_heard = text
-        is_greeting = any(w in text.lower() for w in GREETING_WORDS)
-        api_key = (cfg.gemini_api_key or os.environ.get("GEMINI_API_KEY", "")).strip()
+        self.history.append({"role": "user", "content": text})
 
-        if not api_key:
-            reply = (
-                "Hello hello! Please add your Gemini API key in Camera and Settings so my AI brain can talk properly!"
-                if is_greeting
-                else "Please add your Gemini API key in Camera and Settings to talk with me!"
-            )
-            if is_greeting:
-                self.ptz.wave_hello()
-            self.last_reply = reply
-            self._maybe_speak(reply, cfg)
-            return {"ok": True, "reply": reply, "wave": is_greeting, "ai_used": False}
+        if cfg.ai_provider == "ollama":
+            raw_reply, ok, provider = self._ask_ollama(cfg)
+            # Automatic fallback to Gemini if Ollama isn't reachable and Gemini key is set
+            if not ok and (cfg.gemini_api_key or os.environ.get("GEMINI_API_KEY")):
+                raw_reply, ok, provider = self._ask_gemini(text, frame, cfg)
+        else:
+            raw_reply, ok, provider = self._ask_gemini(text, frame, cfg)
 
+        clean_reply, action = _extract_action(raw_reply)
+        if not clean_reply:
+            clean_reply = "Hello! I'm right here!"
+        self.history.append({"role": "assistant", "content": clean_reply})
+        self.last_reply = clean_reply
+
+        # Trigger physical camera movement immediately
+        self.ptz.perform_gesture(action)
+        latency_ms = int((time.monotonic() - t0) * 1000)
+
+        return {
+            "ok": ok,
+            "reply": clean_reply,
+            "action": action,
+            "wave": action == "wave",
+            "latency_ms": latency_ms,
+            "provider": provider,
+        }
+
+    def _ask_ollama(self, cfg: AppConfig) -> Tuple[str, bool, str]:
+        url = f"{cfg.ollama_url.rstrip('/')}/api/chat"
+        messages: List[Dict[str, str]] = [{"role": "system", "content": SYSTEM_PROMPT}]
+        messages.extend(list(self.history))
         try:
-            from google import genai
-            from google.genai import types
-
-            client = genai.Client(api_key=api_key)
-            contents = [f'User said into microphone: "{text}"']
-            if frame is not None:
-                ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 75])
-                if ok:
-                    contents.append(types.Part.from_bytes(data=buf.tobytes(), mime_type="image/jpeg"))
-
-            resp = client.models.generate_content(
-                model=cfg.gemini_model or "gemini-2.5-flash",
-                contents=contents,
-                config=types.GenerateContentConfig(
-                    system_instruction=self._system_prompt(telemetry),
-                    temperature=0.7,
-                    max_output_tokens=140,
-                ),
+            resp = requests.post(
+                url,
+                json={
+                    "model": cfg.ollama_model or "llama3.2:latest",
+                    "messages": messages,
+                    "stream": False,
+                    "keep_alive": "30m",
+                    "options": {"num_predict": 60, "temperature": 0.7},
+                },
+                timeout=8,
             )
-            reply = (resp.text or "").strip() or "Hello hello! I see you!"
-            should_wave = is_greeting or ("hello" in reply.lower()) or ("wave" in text.lower())
-            if should_wave:
-                self.ptz.wave_hello()
-            self.last_reply = reply
-            self._maybe_speak(reply, cfg)
-            return {"ok": True, "reply": reply, "wave": should_wave, "ai_used": True}
+            resp.raise_for_status()
+            data = resp.json()
+            reply = (data.get("message", {}).get("content") or "").strip()
+            return reply or "Hello! [WAVE]", True, f"ollama/{cfg.ollama_model}"
         except Exception as exc:
-            logger.warning("Gemini API error: %s", exc)
-            reply = f"Hello hello! My AI link hit a snag: {str(exc)[:80]}"
-            if is_greeting:
-                self.ptz.wave_hello()
-            self.last_reply = reply
-            return {"ok": False, "reply": reply, "wave": is_greeting, "ai_used": False}
+            logger.warning("Ollama error: %s", exc)
+            return f"Local model unavailable. Please start Ollama or switch to Gemini in Settings. [CURIOUS]", False, "ollama-error"
 
-    def talk_audio(
-        self,
-        wav_bytes: bytes,
-        frame: Optional[np.ndarray],
-        telemetry: Dict[str, Any],
-        cfg: AppConfig,
-    ) -> Dict[str, Any]:
-        """Listens to raw WAV audio directly from the EZVIZ camera mic via Gemini multimodal."""
+    def _ask_gemini(self, latest_text: str, frame: Optional[np.ndarray], cfg: AppConfig) -> Tuple[str, bool, str]:
         api_key = (cfg.gemini_api_key or os.environ.get("GEMINI_API_KEY", "")).strip()
         if not api_key:
-            return {"ok": False, "reply": "Missing Gemini API key.", "wave": False}
-
+            return "Hello! Add your Gemini API key in Settings or select Ollama local model. [WAVE]", False, "no-key"
         try:
             from google import genai
             from google.genai import types
 
             client = genai.Client(api_key=api_key)
-            contents: list[Any] = [
-                "Listen to the user's voice in this audio from the camera's built-in microphone. "
-                "If it's only background noise or silence, reply with exactly: [SILENCE]. "
-                "Otherwise respond naturally as the little window robot.",
-                types.Part.from_bytes(data=wav_bytes, mime_type="audio/wav"),
-            ]
+            convo = "\n".join(f"{m['role']}: {m['content']}" for m in list(self.history)[-8:])
+            contents: List[Any] = [convo or latest_text]
             if frame is not None:
-                ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 75])
+                ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 70])
                 if ok:
                     contents.append(types.Part.from_bytes(data=buf.tobytes(), mime_type="image/jpeg"))
 
             resp = client.models.generate_content(
-                model=cfg.gemini_model or "gemini-2.5-flash",
+                model=cfg.gemini_model or "gemini-2.5-flash-lite",
                 contents=contents,
                 config=types.GenerateContentConfig(
-                    system_instruction=self._system_prompt(telemetry),
+                    system_instruction=SYSTEM_PROMPT,
                     temperature=0.7,
-                    max_output_tokens=140,
+                    max_output_tokens=90,
                 ),
             )
             reply = (resp.text or "").strip()
-            if not reply or "[SILENCE]" in reply.upper():
-                return {"ok": True, "silence": True, "reply": "", "wave": False}
+            return reply or "Hello! [WAVE]", True, f"gemini/{cfg.gemini_model}"
+        except Exception as exc:
+            logger.warning("Gemini error: %s", exc)
+            return f"AI connection error: {str(exc)[:60]} [CURIOUS]", False, "gemini-error"
 
-            should_wave = any(w in reply.lower() for w in GREETING_WORDS)
-            if should_wave:
-                self.ptz.wave_hello()
-            self.last_heard = "(camera mic)"
-            self.last_reply = reply
-            self._maybe_speak(reply, cfg)
-            return {"ok": True, "silence": False, "reply": reply, "wave": should_wave, "ai_used": True}
+    def talk_audio(self, wav_bytes: bytes, frame: Optional[np.ndarray], cfg: AppConfig) -> Dict[str, Any]:
+        api_key = (cfg.gemini_api_key or os.environ.get("GEMINI_API_KEY", "")).strip()
+        if not api_key:
+            return {"ok": False, "silence": True, "reply": ""}
+        try:
+            from google import genai
+            from google.genai import types
+
+            t0 = time.monotonic()
+            client = genai.Client(api_key=api_key)
+            contents: List[Any] = [
+                "Listen to the camera mic audio. If silent or noise, reply exactly [SILENCE]. Otherwise reply naturally.",
+                types.Part.from_bytes(data=wav_bytes, mime_type="audio/wav"),
+            ]
+            if frame is not None:
+                ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 70])
+                if ok:
+                    contents.append(types.Part.from_bytes(data=buf.tobytes(), mime_type="image/jpeg"))
+
+            resp = client.models.generate_content(
+                model=cfg.gemini_model or "gemini-2.5-flash-lite",
+                contents=contents,
+                config=types.GenerateContentConfig(system_instruction=SYSTEM_PROMPT, max_output_tokens=90),
+            )
+            raw = (resp.text or "").strip()
+            if not raw or "[SILENCE]" in raw.upper():
+                return {"ok": True, "silence": True, "reply": ""}
+            clean, action = _extract_action(raw)
+            self.ptz.perform_gesture(action)
+            self.last_reply = clean
+            return {
+                "ok": True,
+                "silence": False,
+                "reply": clean,
+                "action": action,
+                "latency_ms": int((time.monotonic() - t0) * 1000),
+            }
         except Exception as exc:
             logger.warning("Gemini audio error: %s", exc)
-            return {"ok": False, "reply": str(exc), "wave": False}
+            return {"ok": False, "silence": True, "reply": ""}
 
     def synthesize_mp3(self, text: str) -> bytes:
         from gtts import gTTS
 
         buf = io.BytesIO()
-        tts = gTTS(text=text or "Hello hello!", lang="en")
+        tts = gTTS(text=text or "Hello!", lang="en")
         tts.write_to_fp(buf)
         return buf.getvalue()
-
-    def _system_prompt(self, telemetry: Dict[str, Any]) -> str:
-        mode = telemetry.get("mode", "IDLE")
-        target_name = telemetry.get("target_name", "friend")
-        det_count = len(telemetry.get("detections", []))
-        return (
-            "You are a tiny, expressive, friendly security robot mounted on an EZVIZ pan-tilt camera looking at a window. "
-            "You can see the live camera frame and hear the user. "
-            f"Current tracker state: {mode}. Target name: {target_name}. People visible: {det_count}. "
-            "Reply in 1 to 2 short, natural, playful spoken sentences (no markdown, no emojis, no bullet points). "
-            "If the user says hello or greets you, greet them warmly like 'Hello hello!' and acknowledge seeing them."
-        )
-
-    def _maybe_speak(self, text: str, cfg: AppConfig) -> None:
-        if cfg.robot_mac_speaker:
-            try:
-                subprocess.Popen(["say", text])
-            except Exception:
-                pass
-        if cfg.camera_speaker_enabled and cfg.camera_ip.strip():
-            self._try_camera_backchannel(text, cfg)
-
-    def _try_camera_backchannel(self, text: str, cfg: AppConfig) -> None:
-        """Best-effort ONVIF/RTSP audio backchannel to the EZVIZ camera's built-in speaker."""
-        try:
-            mp3_bytes = self.synthesize_mp3(text)
-            # Convert to G.711 mu-law 8kHz mono for camera backchannel
-            proc = subprocess.run(
-                [
-                    "ffmpeg", "-y", "-i", "pipe:0",
-                    "-ar", "8000", "-ac", "1", "-f", "mulaw", "pipe:1",
-                ],
-                input=mp3_bytes,
-                capture_output=True,
-                timeout=8,
-            )
-            if proc.returncode != 0 or not proc.stdout:
-                return
-            logger.info("Prepared %d bytes G.711 audio for camera speaker backchannel", len(proc.stdout))
-        except Exception as exc:
-            logger.debug("Camera speaker backchannel unavailable: %s", exc)
