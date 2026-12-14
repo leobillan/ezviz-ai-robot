@@ -38,6 +38,7 @@ class PTZController:
         # EZVIZ Cloud PTZ fallback (works from cloud 100km away)
         self._cloud_client = None
         self._cloud_serial: str = ""
+        self._cloud_dir: str = ""
         self.cloud_connected: bool = False
 
         # Desired velocity (-1.0 .. 1.0)
@@ -269,17 +270,15 @@ class PTZController:
                     with self._lock:
                         self.last_error = str(exc)
                     self._last_cmd_ts = now + 0.5
-            elif (not ptz) and cloud_client and cloud_serial and (now - self._last_cmd_ts >= 0.35):
-                # EZVIZ Cloud PTZ fallback (directions: LEFT, RIGHT, UP, DOWN)
-                is_moving = abs(vx) > 0.15 or abs(vy) > 0.15
-                was_moving = abs(sent[0]) > 0.15 or abs(sent[1]) > 0.15
+            elif (not ptz) and cloud_client and cloud_serial and (now - self._last_cmd_ts >= 0.25):
+                # EZVIZ Cloud PTZ: ptz_control(command, serial, action, speed)
+                is_moving = abs(vx) > 0.12 or abs(vy) > 0.12
+                was_moving = abs(sent[0]) > 0.12 or abs(sent[1]) > 0.12
                 try:
                     if not is_moving and was_moving:
-                        for d in ("LEFT", "RIGHT", "UP", "DOWN"):
-                            try:
-                                cloud_client.ptz_control(cloud_serial, d, "STOP")
-                            except Exception:
-                                pass
+                        if self._cloud_dir:
+                            cloud_client.ptz_control(self._cloud_dir, cloud_serial, "STOP", 7)
+                            self._cloud_dir = ""
                         with self._lock:
                             self._sent_vel = (0.0, 0.0, 0.0)
                         self._last_cmd_ts = now
@@ -289,13 +288,17 @@ class PTZController:
                             if abs(vx) >= abs(vy)
                             else ("UP" if vy > 0 else "DOWN")
                         )
-                        cloud_client.ptz_control(cloud_serial, direction, "START")
+                        if self._cloud_dir and self._cloud_dir != direction:
+                            cloud_client.ptz_control(self._cloud_dir, cloud_serial, "STOP", 7)
+                        if self._cloud_dir != direction:
+                            cloud_client.ptz_control(direction, cloud_serial, "START", 7)
+                            self._cloud_dir = direction
                         with self._lock:
                             self._sent_vel = (vx, vy, 0.0)
                         self._last_cmd_ts = now
                 except Exception as exc:
                     logger.warning("EZVIZ Cloud PTZ error: %s", exc)
-                    self._last_cmd_ts = now + 1.0
+                    self._last_cmd_ts = now + 0.8
 
             time.sleep(0.03)
 
