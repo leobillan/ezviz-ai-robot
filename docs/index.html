@@ -3,325 +3,396 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AI Robot Companion</title>
+  <title>Snazzy // Bizarre Vocal Creature</title>
   <style>
     :root {
-      --bg: #090d14; --panel: #111723; --panel-2: #172030;
-      --border: #253047; --text: #e8eef8; --muted: #8b9bb4;
-      --accent: #38bdf8; --ok: #22c55e;
+      --bg: #07090f; --panel: #101522; --panel-2: #172033;
+      --border: #25324d; --text: #e8eef8; --muted: #8b9bb4;
+      --accent: #38bdf8; --pink: #f472b6; --lime: #a3e635;
     }
     * { box-sizing: border-box; }
     body {
-      margin: 0; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", sans-serif;
-      background: var(--bg); color: var(--text);
+      margin: 0; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif;
+      background: radial-gradient(circle at 50% 20%, #131b2e, var(--bg) 70%);
+      color: var(--text); min-height: 100vh; display: flex; flex-direction: column;
     }
     .topbar {
       display: flex; align-items: center; justify-content: space-between;
-      padding: 14px 22px; background: var(--panel); border-bottom: 1px solid var(--border);
+      padding: 14px 22px; background: rgba(16, 21, 34, 0.85); border-bottom: 1px solid var(--border);
       flex-wrap: wrap; gap: 10px;
     }
-    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 15px; }
-    .badge { padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; background: #1e293b; color: var(--accent); }
-    .badge.ok { color: #86efac; background: #14532d; }
-    .container { max-width: 960px; margin: 0 auto; padding: 20px; display: flex; flex-direction: column; gap: 16px; }
-    .stage { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-    @media (max-width: 760px) { .stage { grid-template-columns: 1fr; } }
-    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 18px; }
-    .robot-stage { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; min-height: 290px; }
-    .robot-avatar {
-      width: 156px; height: 156px; border-radius: 30px;
-      background: radial-gradient(circle at 50% 35%, #1e2d4a, #0b101b);
-      border: 2px solid var(--accent);
-      display: flex; flex-direction: column; align-items: center; justify-content: center;
-      position: relative; box-shadow: 0 0 32px rgba(56, 189, 248, 0.16);
-      transition: transform 0.25s;
-    }
-    .robot-avatar.gesture-wave, .robot-avatar.gesture-excited { animation: waveAnim 0.32s ease-in-out 3; border-color: var(--ok); }
-    .robot-avatar.gesture-nod { animation: nodAnim 0.28s ease-in-out 2; }
-    .robot-avatar.gesture-curious { transform: rotate(-8deg); }
-    .robot-avatar.gesture-shake { animation: shakeAnim 0.26s ease-in-out 2; }
-    @keyframes waveAnim { 0%,100%{transform:rotate(0)} 25%{transform:rotate(-10deg) translateY(-7px)} 75%{transform:rotate(10deg) translateY(-7px)} }
-    @keyframes nodAnim { 0%,100%{transform:translateY(0)} 50%{transform:translateY(10px)} }
-    @keyframes shakeAnim { 0%,100%{transform:translateX(0)} 25%{transform:translateX(-8px)} 75%{transform:translateX(8px)} }
-
-    .robot-antenna { width: 5px; height: 18px; background: var(--accent); position: absolute; top: -18px; border-radius: 3px; }
-    .robot-antenna::after { content: ""; width: 12px; height: 12px; border-radius: 50%; background: #38bdf8; position: absolute; top: -7px; left: -3.5px; box-shadow: 0 0 10px #38bdf8; }
-    .robot-eyes { display: flex; gap: 22px; margin-bottom: 16px; }
-    .robot-eye { width: 30px; height: 30px; border-radius: 50%; background: #07101d; border: 2px solid #38bdf8; position: relative; overflow: hidden; }
-    .robot-pupil { width: 12px; height: 12px; border-radius: 50%; background: #38bdf8; position: absolute; top: 7px; left: 7px; transition: transform 0.12s ease; }
-    .robot-mouth { width: 44px; height: 9px; border-radius: 5px; background: #38bdf8; opacity: 0.85; }
-    .robot-avatar.speaking .robot-mouth { animation: talkMouth 0.15s infinite alternate; }
-    @keyframes talkMouth { from { height: 5px; } to { height: 18px; } }
-
-    .gestures { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; letter-spacing: 0.04em; }
+    .badge { padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; background: #1e293b; color: var(--lime); }
     button {
       background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
-      border-radius: 9px; padding: 9px 14px; font-size: 13px; font-weight: 600; cursor: pointer;
+      border-radius: 10px; padding: 10px 16px; font-size: 14px; font-weight: 700; cursor: pointer;
+      transition: 0.15s;
     }
-    button:hover { border-color: var(--accent); }
-    button.primary { background: #0284c7; border-color: #38bdf8; }
-    button.mic-on { background: #14532d; border-color: #22c55e; color: #86efac; }
+    button:hover { border-color: var(--accent); transform: translateY(-1px); }
+    button.primary { background: linear-gradient(135deg, #0284c7, #7c3aed); border-color: #38bdf8; }
+    button.live { background: linear-gradient(135deg, #15803d, #0d9488); border-color: var(--lime); color: #ecfccb; }
 
-    .cam-box {
-      background: #05070b; border: 1px solid var(--border); border-radius: 10px;
-      aspect-ratio: 16/9; display: flex; align-items: center; justify-content: center;
-      overflow: hidden; position: relative;
+    .stage {
+      flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      padding: 24px; gap: 24px; max-width: 720px; width: 100%; margin: 0 auto;
     }
-    .cam-box video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
-    .chat-log {
-      background: #0a0d14; border: 1px solid var(--border); border-radius: 10px;
-      padding: 12px; height: 220px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px;
+
+    /* Snazzy Creature */
+    .creature-wrap {
+      position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      padding: 28px;
     }
-    .msg { padding: 8px 12px; border-radius: 10px; font-size: 14px; max-width: 85%; line-height: 1.4; }
-    .msg.user { align-self: flex-end; background: #0c4a6e; color: #e0f2fe; }
-    .msg.bot { align-self: flex-start; background: var(--panel-2); border: 1px solid var(--border); }
-    .row { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
-    input[type="text"], select {
+    .creature {
+      width: 210px; height: 210px; border-radius: 46% 54% 48% 52% / 52% 46% 54% 48%;
+      background: radial-gradient(circle at 38% 30%, #2b3f6b, #111829 75%);
+      border: 3px solid var(--accent);
+      box-shadow: 0 0 50px rgba(56, 189, 248, 0.25), inset 0 0 24px rgba(244, 114, 182, 0.15);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      position: relative; transition: transform 0.16s cubic-bezier(.22,1.4,.36,1), border-color 0.2s;
+      animation: floatIdle 3.2s ease-in-out infinite;
+    }
+    @keyframes floatIdle { 0%,100%{transform:translateY(0) rotate(0deg)} 50%{transform:translateY(-8px) rotate(1.5deg)} }
+
+    .creature.mood-excited { border-color: var(--lime); animation: bounceExcited 0.24s ease-in-out 4; }
+    .creature.mood-curious { border-color: var(--pink); transform: rotate(-14deg) scale(1.05); }
+    .creature.mood-wave { border-color: #facc15; animation: wiggleWave 0.26s ease-in-out 4; }
+    .creature.mood-grumpy { border-color: #fb7185; transform: scale(0.94, 1.06); }
+    @keyframes bounceExcited { 0%,100%{transform:translateY(0) scale(1)} 50%{transform:translateY(-18px) scale(1.08, 0.94)} }
+    @keyframes wiggleWave { 0%,100%{transform:rotate(0)} 25%{transform:rotate(-15deg)} 75%{transform:rotate(15deg)} }
+
+    .ear-l, .ear-r {
+      width: 26px; height: 48px; background: #1e2d4d; border: 2px solid var(--pink);
+      border-radius: 20px; position: absolute; top: -22px;
+    }
+    .ear-l { left: 32px; transform: rotate(-18deg); }
+    .ear-r { right: 32px; transform: rotate(18deg); }
+
+    .eyes { display: flex; gap: 28px; margin-bottom: 18px; }
+    .eye {
+      width: 44px; height: 44px; border-radius: 50%; background: #060911;
+      border: 2px solid var(--accent); position: relative; overflow: hidden;
+      transition: height 0.08s;
+    }
+    .eye.blink { height: 4px; margin-top: 20px; margin-bottom: 20px; }
+    .pupil {
+      width: 18px; height: 18px; border-radius: 50%;
+      background: radial-gradient(circle at 35% 35%, #fff, var(--accent) 45%, #7c3aed);
+      position: absolute; top: 11px; left: 11px; transition: transform 0.08s linear;
+    }
+    .mouth {
+      width: 58px; height: 14px; border-radius: 12px;
+      background: var(--pink); box-shadow: 0 0 14px rgba(244, 114, 182, 0.6);
+      transition: height 0.05s, width 0.05s, border-radius 0.05s;
+    }
+
+    .syllable-readout {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 16px; font-weight: 700; color: var(--pink);
+      min-height: 24px; letter-spacing: 0.06em; text-align: center;
+    }
+
+    .controls {
+      display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+      background: var(--panel); border: 1px solid var(--border);
+      padding: 16px; border-radius: 16px; width: 100%;
+    }
+    .meter-wrap {
+      width: 100%; height: 8px; background: #0a0d14; border-radius: 999px;
+      overflow: hidden; border: 1px solid var(--border);
+    }
+    .meter-bar { height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), var(--pink), var(--lime)); transition: width 0.05s; }
+
+    dialog {
+      background: var(--panel); color: var(--text); border: 1px solid var(--border);
+      border-radius: 14px; padding: 20px; max-width: 480px; width: 92vw;
+    }
+    dialog::backdrop { background: rgba(0,0,0,0.75); }
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0; }
+    .field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+    .field.full { grid-column: 1 / -1; }
+    input {
       background: #0a0d14; color: var(--text); border: 1px solid var(--border);
-      border-radius: 8px; padding: 9px 12px; font-size: 13px;
+      border-radius: 8px; padding: 9px 11px; font-size: 13px;
     }
   </style>
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
-      <span>🤖 AI Robot</span>
-      <span id="model-badge" class="badge">Checking Mac Model...</span>
-      <span id="latency-badge" class="badge">-- ms</span>
+      <span>👾 SNAZZY // VOCAL CREATURE</span>
+      <span id="status-badge" class="badge">Native Audio Ready</span>
     </div>
-    <div style="display:flex;gap:8px;align-items:center;">
-      <select id="model-select" onchange="selectedModel=this.value">
-        <option value="llama3.2:latest">llama3.2 (Fast &lt;1s)</option>
-        <option value="qwen2.5:3b">qwen2.5:3b</option>
-      </select>
-      <button onclick="resetChat()">New Chat</button>
-    </div>
+    <button onclick="document.getElementById('cloud-dialog').showModal()">☁️ EZVIZ Cloud Camera</button>
   </header>
 
-  <main class="container">
-    <section class="stage">
-      <div class="card robot-stage">
-        <div id="robot-avatar" class="robot-avatar">
-          <div class="robot-antenna"></div>
-          <div class="robot-eyes">
-            <div class="robot-eye"><div class="robot-pupil" id="pl"></div></div>
-            <div class="robot-eye"><div class="robot-pupil" id="pr"></div></div>
-          </div>
-          <div class="robot-mouth"></div>
+  <main class="stage">
+    <div class="creature-wrap">
+      <div id="creature" class="creature">
+        <div class="ear-l"></div>
+        <div class="ear-r"></div>
+        <div class="eyes">
+          <div class="eye" id="eye-l"><div class="pupil" id="pl"></div></div>
+          <div class="eye" id="eye-r"><div class="pupil" id="pr"></div></div>
         </div>
-        <div class="gestures">
-          <button onclick="playAction('wave')">👋 Wave</button>
-          <button onclick="playAction('nod')">👍 Nod</button>
-          <button onclick="playAction('curious')">🤔 Curious</button>
-          <button onclick="playAction('excited')">🎉 Excited</button>
-        </div>
+        <div class="mouth" id="mouth"></div>
       </div>
+    </div>
 
-      <div class="card" style="display:flex;flex-direction:column;gap:10px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--muted);font-weight:700;">
-          <span>CAMERA VIEW</span>
-          <button onclick="enableCam()">📷 Enable Camera</button>
-        </div>
-        <div class="cam-box">
-          <video id="cam-video" autoplay playsinline muted></video>
-        </div>
-      </div>
-    </section>
+    <div id="syllable-readout" class="syllable-readout">*purrs quietly*</div>
 
-    <section class="card">
-      <div id="chat-log" class="chat-log">
-        <div class="msg bot">Click <b>Start Conversation</b> and talk to me — no API key needed!</div>
-      </div>
-      <div class="row">
-        <button id="btn-mic" class="primary" onclick="toggleMic()">🎙️ Start Conversation</button>
-        <input id="txt-input" type="text" placeholder="Or type anything..." style="flex:1;" onkeydown="if(event.key==='Enter')sendText()" />
-        <button onclick="sendText()">Send</button>
-      </div>
-    </section>
+    <div class="controls">
+      <div class="meter-wrap"><div id="mic-meter" class="meter-bar"></div></div>
+      <button id="btn-mic" class="primary" onclick="toggleLiveMic()">🎙️ Wake Up &amp; Listen (Mic)</button>
+      <button onclick="creatureBabble('wave')">👋 Chirp</button>
+      <button onclick="creatureBabble('excited')">⚡ Zoomies</button>
+      <button onclick="creatureBabble('curious')">👽 Warble</button>
+      <button onclick="creatureBabble('grumpy')">🌀 Grumble</button>
+    </div>
   </main>
 
+  <dialog id="cloud-dialog">
+    <h3 style="margin-top:0;">EZVIZ Cloud Camera Link</h3>
+    <p style="font-size:12px;color:var(--muted);margin-top:0;">
+      Connect your EZVIZ Cloud camera bridge so Snazzy physically moves the camera when it chirps.
+    </p>
+    <div class="form-grid">
+      <div class="field full">
+        <label>Camera Bridge URL (Cloud or Local)</label>
+        <input id="cam-bridge" type="text" value="http://127.0.0.1:8000" />
+      </div>
+      <div class="field">
+        <label>EZVIZ Cloud Email</label>
+        <input id="cam-email" type="text" placeholder="you@example.com" />
+      </div>
+      <div class="field">
+        <label>EZVIZ Cloud Password</label>
+        <input id="cam-pass" type="password" />
+      </div>
+      <div class="field">
+        <label>Device Serial (9-char)</label>
+        <input id="cam-serial" type="text" placeholder="C12345678" />
+      </div>
+      <div class="field">
+        <label>Region</label>
+        <input id="cam-region" type="text" value="apiieu.ezvizlife.com" />
+      </div>
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
+      <button onclick="document.getElementById('cloud-dialog').close()">Close</button>
+      <button class="primary" onclick="saveCloudCamera()">Save &amp; Connect</button>
+    </div>
+  </dialog>
+
   <script>
-    const OLLAMA_URL = "http://127.0.0.1:11434/api/chat";
-    let selectedModel = "llama3.2:latest";
-    let ollamaReady = false;
+    let audioCtx = null;
     let micActive = false;
-    let isSpeaking = false;
-    let recognition = null;
+    let micStream = null;
+    let analyser = null;
+    let creatureSpeaking = false;
+    let speechCooldownUntil = 0;
+    let voiceFrames = 0;
+    let silentFrames = 0;
+    let bridgeUrl = localStorage.getItem("snazzy_bridge") || "http://127.0.0.1:8000";
 
-    const SYSTEM = "You are a friendly, expressive little AI robot. Have a natural, fluid voice conversation in 1 to 2 short spoken sentences (no markdown or emojis). End with one movement tag: [WAVE], [NOD], [CURIOUS], [EXCITED], or [SHAKE].";
-    let history = [{ role: "system", content: SYSTEM }];
-
-    async function checkOllama() {
-      const badge = document.getElementById("model-badge");
-      try {
-        const r = await fetch("http://127.0.0.1:11434/api/tags");
-        if (r.ok) {
-          ollamaReady = true;
-          badge.textContent = "Mac Local AI Ready";
-          badge.classList.add("ok");
-          return;
-        }
-      } catch (_) {}
-      ollamaReady = false;
-      badge.textContent = "Built-in Browser Mode";
+    function ensureAudio() {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === "suspended") audioCtx.resume();
     }
 
-    function appendMsg(role, text, meta = "") {
-      const log = document.getElementById("chat-log");
-      const div = document.createElement("div");
-      div.className = `msg ${role}`;
-      div.textContent = meta ? `${text} (${meta})` : text;
-      log.appendChild(div);
-      log.scrollTop = log.scrollHeight;
-    }
+    // Native Web Audio bizarre creature vocalizer (0ms latency, zero language!)
+    function creatureBabble(mood = "random") {
+      ensureAudio();
+      if (mood === "random") {
+        const moods = ["wave", "excited", "curious", "grumpy"];
+        mood = moods[Math.floor(Math.random() * moods.length)];
+      }
 
-    function playAction(action) {
-      const av = document.getElementById("robot-avatar");
-      av.classList.remove("gesture-wave", "gesture-nod", "gesture-curious", "gesture-excited", "gesture-shake");
-      void av.offsetWidth;
-      av.classList.add(`gesture-${action}`);
-      // Also move eyes expressively
-      const dx = action === "curious" ? -4 : action === "wave" ? 4 : 0;
-      const dy = action === "nod" ? 4 : action === "excited" ? -4 : 0;
-      document.getElementById("pl").style.transform = `translate(${dx}px, ${dy}px)`;
-      document.getElementById("pr").style.transform = `translate(${dx}px, ${dy}px)`;
+      creatureSpeaking = true;
+      const cr = document.getElementById("creature");
+      const mouth = document.getElementById("mouth");
+      const readout = document.getElementById("syllable-readout");
+      cr.className = `creature mood-${mood}`;
+
+      const syllables = {
+        wave: ["bwee-oop!", "skree-pip!", "zwee-bop-bop!"],
+        excited: ["krrt-zwee-pip-pip-woo!", "brrrt-zip-zaa-wee!", "nyoom-bleep-bzz!"],
+        curious: ["mrrp...ooo?", "whirrr-tik?", "bloop-eeep?"],
+        grumpy: ["grr-wub-bzzt", "nyeh-krrk-blub", "vrrrm-pff"]
+      }[mood] || ["bwee-oop!"];
+      readout.textContent = syllables[Math.floor(Math.random() * syllables.length)];
+
+      // Move eyes wildly
+      const ex = (Math.random() - 0.5) * 14;
+      const ey = (Math.random() - 0.5) * 10;
+      document.getElementById("pl").style.transform = `translate(${ex}px, ${ey}px)`;
+      document.getElementById("pr").style.transform = `translate(${ex}px, ${ey}px)`;
+
+      // Trigger EZVIZ Cloud PTZ movement if connected
+      const gestureMap = { wave: "wave", excited: "excited", curious: "curious", grumpy: "shake" };
+      fetch(`${bridgeUrl.replace(/\/$/, "")}/api/robot/gesture/${gestureMap[mood] || "nod"}`, { method: "POST" }).catch(() => {});
+
+      const now = audioCtx.currentTime;
+      const noteCount = mood === "excited" ? 7 : mood === "grumpy" ? 4 : 5;
+      let t = now;
+
+      for (let i = 0; i < noteCount; i++) {
+        const dur = mood === "excited" ? 0.065 + Math.random() * 0.05 : 0.09 + Math.random() * 0.09;
+        const osc = audioCtx.createOscillator();
+        const mod = audioCtx.createOscillator();
+        const modGain = audioCtx.createGain();
+        const gain = audioCtx.createGain();
+
+        const baseFreq = mood === "grumpy"
+          ? 140 + Math.random() * 140
+          : mood === "curious"
+          ? 380 + Math.random() * 480
+          : 320 + Math.random() * 720;
+
+        osc.type = mood === "grumpy" ? "sawtooth" : (i % 2 === 0 ? "triangle" : "sine");
+        osc.frequency.setValueAtTime(baseFreq, t);
+
+        const endFreq = mood === "curious" && i === noteCount - 1
+          ? baseFreq * 1.65
+          : baseFreq * (0.55 + Math.random() * 1.15);
+        osc.frequency.exponentialRampToValueAtTime(Math.max(70, endFreq), t + dur);
+
+        // Alien FM warble
+        mod.frequency.setValueAtTime(18 + Math.random() * 45, t);
+        modGain.gain.setValueAtTime(40 + Math.random() * 120, t);
+        mod.connect(modGain);
+        modGain.connect(osc.frequency);
+
+        gain.gain.setValueAtTime(0.001, t);
+        gain.gain.exponentialRampToValueAtTime(0.28, t + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(t);
+        mod.start(t);
+        osc.stop(t + dur + 0.01);
+        mod.stop(t + dur + 0.01);
+
+        // Animate mouth per syllable
+        const delayMs = Math.round((t - now) * 1000);
+        setTimeout(() => {
+          mouth.style.height = `${16 + Math.round(Math.random() * 22)}px`;
+          mouth.style.width = `${34 + Math.round(Math.random() * 34)}px`;
+        }, delayMs);
+
+        t += dur + 0.02 + Math.random() * 0.03;
+      }
+
+      const totalMs = Math.round((t - now) * 1000) + 120;
       setTimeout(() => {
-        av.classList.remove(`gesture-${action}`);
+        mouth.style.height = "14px";
+        mouth.style.width = "58px";
+        cr.className = "creature";
         document.getElementById("pl").style.transform = "translate(0,0)";
         document.getElementById("pr").style.transform = "translate(0,0)";
-      }, 1100);
-      // Optional EZVIZ local PTZ bridge if running
-      fetch(`http://127.0.0.1:8000/api/robot/gesture/${action}`, { method: "POST" }).catch(() => {});
+        creatureSpeaking = false;
+        speechCooldownUntil = performance.now() + 350;
+      }, totalMs);
     }
 
-    function speak(text) {
-      const av = document.getElementById("robot-avatar");
-      isSpeaking = true;
-      if (recognition && micActive) { try { recognition.stop(); } catch (_) {} }
-      av.classList.add("speaking");
-      const done = () => {
-        av.classList.remove("speaking");
-        isSpeaking = false;
-        if (micActive && recognition) { try { recognition.start(); } catch (_) {} }
-      };
-      if ("speechSynthesis" in window) {
-        window.speechSynthesis.cancel();
-        const u = new SpeechSynthesisUtterance(text);
-        u.pitch = 1.12;
-        u.rate = 1.1;
-        u.onend = done;
-        u.onerror = done;
-        window.speechSynthesis.speak(u);
-      } else {
-        done();
-      }
-    }
-
-    async function askRobot(userText) {
-      if (!userText.trim()) return;
-      appendMsg("user", userText);
-      history.push({ role: "user", content: userText });
-      if (history.length > 15) history = [history[0], ...history.slice(-14)];
-
-      const t0 = performance.now();
-      let raw = "";
-      if (ollamaReady) {
-        try {
-          const r = await fetch(OLLAMA_URL, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              model: selectedModel,
-              messages: history,
-              stream: false,
-              keep_alive: "30m",
-              options: { num_predict: 60, temperature: 0.7 }
-            })
-          });
-          const data = await r.json();
-          raw = (data.message && data.message.content) || "";
-        } catch (_) {
-          ollamaReady = false;
-        }
-      }
-      if (!raw) {
-        const lower = userText.toLowerCase();
-        if (lower.includes("hello") || lower.includes("hi") || lower.includes("hey")) {
-          raw = "Hello hello! Great to see you, how is your day going? [WAVE]";
-        } else if (lower.includes("how are you")) {
-          raw = "I am doing awesome and ready to chat with you! [EXCITED]";
-        } else {
-          raw = "I heard you loud and clear! Tell me more about that. [NOD]";
-        }
-      }
-
-      const ms = Math.round(performance.now() - t0);
-      document.getElementById("latency-badge").textContent = `${ms} ms`;
-
-      const match = raw.match(/\[?\b(WAVE|NOD|SHAKE|CURIOUS|EXCITED)\b\]?/i);
-      const action = match ? match[1].toLowerCase() : "nod";
-      const clean = raw.replace(/\[?\b(WAVE|NOD|SHAKE|CURIOUS|EXCITED)\b\]?/gi, "").trim() || "Hello!";
-
-      history.push({ role: "assistant", content: clean });
-      playAction(action);
-      appendMsg("bot", clean, `${ms} ms`);
-      speak(clean);
-    }
-
-    function sendText() {
-      const inp = document.getElementById("txt-input");
-      const val = inp.value.trim();
-      if (!val) return;
-      inp.value = "";
-      askRobot(val);
-    }
-
-    function resetChat() {
-      history = [{ role: "system", content: SYSTEM }];
-      document.getElementById("chat-log").innerHTML = '<div class="msg bot">Fresh chat ready! Talk to me anytime.</div>';
-    }
-
-    async function enableCam() {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ video: true });
-        document.getElementById("cam-video").srcObject = stream;
-      } catch (e) {
-        alert("Camera permission denied or unavailable.");
-      }
-    }
-
-    function toggleMic() {
-      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    async function toggleLiveMic() {
+      ensureAudio();
       const btn = document.getElementById("btn-mic");
-      if (!SR) { alert("Please use Chrome or Safari for voice conversation."); return; }
+      const badge = document.getElementById("status-badge");
       if (micActive) {
         micActive = false;
-        if (recognition) recognition.stop();
-        btn.classList.remove("mic-on");
-        btn.textContent = "🎙️ Start Conversation";
+        if (micStream) micStream.getTracks().forEach(t => t.stop());
+        btn.className = "primary";
+        btn.textContent = "🎙️ Wake Up & Listen (Mic)";
+        badge.textContent = "Sleeping";
+        document.getElementById("mic-meter").style.width = "0%";
         return;
       }
-      micActive = true;
-      btn.classList.add("mic-on");
-      btn.textContent = "🎙️ Listening (Click to Stop)";
-      recognition = new SR();
-      recognition.continuous = true;
-      recognition.interimResults = false;
-      recognition.lang = "en-US";
-      recognition.onresult = (e) => {
-        const last = e.results[e.results.length - 1];
-        if (last && last.isFinal) {
-          const t = last[0].transcript.trim();
-          if (t) askRobot(t);
-        }
-      };
-      recognition.onend = () => {
-        if (micActive && !isSpeaking) { try { recognition.start(); } catch (_) {} }
-      };
-      recognition.start();
+
+      try {
+        micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const src = audioCtx.createMediaStreamSource(micStream);
+        analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 512;
+        src.connect(analyser);
+        micActive = true;
+        btn.className = "live";
+        btn.textContent = "👂 Listening to You (Click to Mute)";
+        badge.textContent = "Snazzy Awake!";
+        creatureBabble("wave");
+        listenLoop();
+      } catch (e) {
+        alert("Please allow microphone access so Snazzy can hear you!");
+      }
     }
 
-    checkOllama();
+    function listenLoop() {
+      if (!micActive || !analyser) return;
+      const buf = new Uint8Array(analyser.fftSize);
+      analyser.getByteTimeDomainData(buf);
+      let sum = 0;
+      for (let i = 0; i < buf.length; i++) {
+        const v = (buf[i] - 128) / 128;
+        sum += v * v;
+      }
+      const rms = Math.sqrt(sum / buf.length);
+      const pct = Math.min(100, Math.round(rms * 420));
+      document.getElementById("mic-meter").style.width = `${pct}%`;
+
+      const now = performance.now();
+      if (!creatureSpeaking && now > speechCooldownUntil) {
+        if (rms > 0.035) {
+          voiceFrames++;
+          silentFrames = 0;
+          // Eyes perk up while hearing you
+          document.getElementById("pl").style.transform = "translate(0, -4px)";
+          document.getElementById("pr").style.transform = "translate(0, -4px)";
+        } else if (voiceFrames > 5) {
+          silentFrames++;
+          if (silentFrames > 8) {
+            const mood = voiceFrames > 28 ? "excited" : voiceFrames > 14 ? "curious" : "wave";
+            voiceFrames = 0;
+            silentFrames = 0;
+            creatureBabble(mood);
+          }
+        }
+      }
+      requestAnimationFrame(listenLoop);
+    }
+
+    async function saveCloudCamera() {
+      bridgeUrl = document.getElementById("cam-bridge").value.trim() || "http://127.0.0.1:8000";
+      localStorage.setItem("snazzy_bridge", bridgeUrl);
+      const email = document.getElementById("cam-email").value.trim();
+      const pass = document.getElementById("cam-pass").value;
+      const serial = document.getElementById("cam-serial").value.trim();
+      const region = document.getElementById("cam-region").value.trim();
+      try {
+        const cfg = await fetch(`${bridgeUrl.replace(/\/$/, "")}/api/config`).then(r => r.json());
+        cfg.ezviz_cloud_email = email;
+        cfg.ezviz_cloud_password = pass;
+        cfg.ezviz_device_serial = serial;
+        cfg.ezviz_cloud_region = region;
+        await fetch(`${bridgeUrl.replace(/\/$/, "")}/api/config`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(cfg)
+        });
+        document.getElementById("status-badge").textContent = "Cloud Camera Linked!";
+      } catch (_) {
+        document.getElementById("status-badge").textContent = "Saved (Bridge offline)";
+      }
+      document.getElementById("cloud-dialog").close();
+      creatureBabble("excited");
+    }
+
+    // Random natural blinking
+    setInterval(() => {
+      const el = document.getElementById("eye-l");
+      const er = document.getElementById("eye-r");
+      el.classList.add("blink"); er.classList.add("blink");
+      setTimeout(() => { el.classList.remove("blink"); er.classList.remove("blink"); }, 110);
+    }, 3400);
   </script>
 </body>
 </html>
