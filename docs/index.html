@@ -101,7 +101,7 @@
       <div id="cam-list" class="cam-list"></div>
       <div class="row">
         <input id="cam-ip" type="text" placeholder="Camera IP (auto-filled by scan)" style="width:190px;" />
-        <input id="cam-pass" type="password" placeholder="6-char Verification Code" style="width:190px;" />
+        <input id="cam-pass" type="text" placeholder="6-char Verification Code" style="width:190px;" />
         <button class="primary" onclick="connectCamera()">Connect Live Feed &amp; Speaker</button>
       </div>
     </section>
@@ -284,8 +284,10 @@
 
     async function connectCamera() {
       const ip = document.getElementById("cam-ip").value.trim();
-      const password = document.getElementById("cam-pass").value;
+      const password = document.getElementById("cam-pass").value.trim();
       if (!ip) { alert("Click Auto-Find Camera or enter Camera IP"); return; }
+      localStorage.setItem("ezviz_ip", ip);
+      localStorage.setItem("ezviz_code", password);
       const res = await fetch(`${API}/api/connect_auto`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -294,6 +296,10 @@
       document.getElementById("cam-status").textContent = res.ptz_message || "Connected";
       document.getElementById("live-feed").src = `${API}/api/stream/main?t=${Date.now()}`;
     }
+
+    // Restore saved IP & Verification Code
+    if (localStorage.getItem("ezviz_ip")) document.getElementById("cam-ip").value = localStorage.getItem("ezviz_ip");
+    if (localStorage.getItem("ezviz_code")) document.getElementById("cam-pass").value = localStorage.getItem("ezviz_code");
 
     async function doGesture(g) {
       playAction(g);
