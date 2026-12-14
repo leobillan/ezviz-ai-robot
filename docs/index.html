@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Snazzy // Bizarre Vocal Creature</title>
+  <title>Snazzy // AI Vocal Creature</title>
   <style>
     :root {
       --bg: #07090f; --panel: #101522; --panel-2: #172033;
@@ -25,7 +25,7 @@
     .badge { padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; background: #1e293b; color: var(--lime); }
     button {
       background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
-      border-radius: 10px; padding: 10px 16px; font-size: 14px; font-weight: 700; cursor: pointer;
+      border-radius: 10px; padding: 10px 16px; font-size: 13px; font-weight: 700; cursor: pointer;
       transition: 0.15s;
     }
     button:hover { border-color: var(--accent); transform: translateY(-1px); }
@@ -34,31 +34,27 @@
 
     .stage {
       flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
-      padding: 24px; gap: 24px; max-width: 720px; width: 100%; margin: 0 auto;
+      padding: 20px; gap: 18px; max-width: 720px; width: 100%; margin: 0 auto;
     }
-
-    /* Snazzy Creature */
-    .creature-wrap {
-      position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center;
-      padding: 28px;
-    }
+    .creature-wrap { padding: 20px; display: flex; justify-content: center; }
     .creature {
       width: 210px; height: 210px; border-radius: 46% 54% 48% 52% / 52% 46% 54% 48%;
       background: radial-gradient(circle at 38% 30%, #2b3f6b, #111829 75%);
       border: 3px solid var(--accent);
       box-shadow: 0 0 50px rgba(56, 189, 248, 0.25), inset 0 0 24px rgba(244, 114, 182, 0.15);
       display: flex; flex-direction: column; align-items: center; justify-content: center;
-      position: relative; transition: transform 0.16s cubic-bezier(.22,1.4,.36,1), border-color 0.2s;
-      animation: floatIdle 3.2s ease-in-out infinite;
+      position: relative; transition: transform 0.25s cubic-bezier(.22,1.4,.36,1), border-color 0.2s;
     }
-    @keyframes floatIdle { 0%,100%{transform:translateY(0) rotate(0deg)} 50%{transform:translateY(-8px) rotate(1.5deg)} }
-
     .creature.mood-excited { border-color: var(--lime); animation: bounceExcited 0.24s ease-in-out 4; }
     .creature.mood-curious { border-color: var(--pink); transform: rotate(-14deg) scale(1.05); }
     .creature.mood-wave { border-color: #facc15; animation: wiggleWave 0.26s ease-in-out 4; }
     .creature.mood-grumpy { border-color: #fb7185; transform: scale(0.94, 1.06); }
+    .creature.mood-look_left { transform: translateX(-14px) rotate(-8deg); }
+    .creature.mood-look_right { transform: translateX(14px) rotate(8deg); }
+    .creature.mood-nod { animation: nodAnim 0.26s ease-in-out 2; }
     @keyframes bounceExcited { 0%,100%{transform:translateY(0) scale(1)} 50%{transform:translateY(-18px) scale(1.08, 0.94)} }
     @keyframes wiggleWave { 0%,100%{transform:rotate(0)} 25%{transform:rotate(-15deg)} 75%{transform:rotate(15deg)} }
+    @keyframes nodAnim { 0%,100%{transform:translateY(0)} 50%{transform:translateY(12px)} }
 
     .ear-l, .ear-r {
       width: 26px; height: 48px; background: #1e2d4d; border: 2px solid var(--pink);
@@ -66,40 +62,40 @@
     }
     .ear-l { left: 32px; transform: rotate(-18deg); }
     .ear-r { right: 32px; transform: rotate(18deg); }
-
     .eyes { display: flex; gap: 28px; margin-bottom: 18px; }
     .eye {
       width: 44px; height: 44px; border-radius: 50%; background: #060911;
-      border: 2px solid var(--accent); position: relative; overflow: hidden;
-      transition: height 0.08s;
+      border: 2px solid var(--accent); position: relative; overflow: hidden; transition: height 0.08s;
     }
     .eye.blink { height: 4px; margin-top: 20px; margin-bottom: 20px; }
     .pupil {
       width: 18px; height: 18px; border-radius: 50%;
       background: radial-gradient(circle at 35% 35%, #fff, var(--accent) 45%, #7c3aed);
-      position: absolute; top: 11px; left: 11px; transition: transform 0.08s linear;
+      position: absolute; top: 11px; left: 11px; transition: transform 0.14s ease;
     }
     .mouth {
       width: 58px; height: 14px; border-radius: 12px;
       background: var(--pink); box-shadow: 0 0 14px rgba(244, 114, 182, 0.6);
-      transition: height 0.05s, width 0.05s, border-radius 0.05s;
+      transition: height 0.05s, width 0.05s;
     }
-
     .syllable-readout {
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-size: 16px; font-weight: 700; color: var(--pink);
       min-height: 24px; letter-spacing: 0.06em; text-align: center;
     }
+    .heard-readout { font-size: 12px; color: var(--muted); min-height: 18px; text-align: center; }
 
     .controls {
-      display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+      display: flex; flex-direction: column; gap: 12px;
       background: var(--panel); border: 1px solid var(--border);
       padding: 16px; border-radius: 16px; width: 100%;
     }
-    .meter-wrap {
-      width: 100%; height: 8px; background: #0a0d14; border-radius: 999px;
-      overflow: hidden; border: 1px solid var(--border);
+    .btn-row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+    .settings-row {
+      display: flex; gap: 16px; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      font-size: 13px; color: var(--muted); border-top: 1px solid var(--border); padding-top: 10px;
     }
+    .meter-wrap { width: 100%; height: 8px; background: #0a0d14; border-radius: 999px; overflow: hidden; border: 1px solid var(--border); }
     .meter-bar { height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), var(--pink), var(--lime)); transition: width 0.05s; }
 
     dialog {
@@ -110,7 +106,7 @@
     .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0; }
     .field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
     .field.full { grid-column: 1 / -1; }
-    input {
+    input[type="text"], input[type="password"] {
       background: #0a0d14; color: var(--text); border: 1px solid var(--border);
       border-radius: 8px; padding: 9px 11px; font-size: 13px;
     }
@@ -119,8 +115,8 @@
 <body>
   <header class="topbar">
     <div class="brand">
-      <span>👾 SNAZZY // VOCAL CREATURE</span>
-      <span id="status-badge" class="badge">Native Audio Ready</span>
+      <span>👾 SNAZZY // AI VOCAL CREATURE</span>
+      <span id="ai-badge" class="badge">Checking AI...</span>
     </div>
     <button onclick="document.getElementById('cloud-dialog').showModal()">☁️ EZVIZ Cloud Camera</button>
   </header>
@@ -138,22 +134,35 @@
       </div>
     </div>
 
-    <div id="syllable-readout" class="syllable-readout">*purrs quietly*</div>
+    <div id="syllable-readout" class="syllable-readout">*waiting calmly...*</div>
+    <div id="heard-readout" class="heard-readout"></div>
 
     <div class="controls">
       <div class="meter-wrap"><div id="mic-meter" class="meter-bar"></div></div>
-      <button id="btn-mic" class="primary" onclick="toggleLiveMic()">🎙️ Wake Up &amp; Listen (Mic)</button>
-      <button onclick="creatureBabble('wave')">👋 Chirp</button>
-      <button onclick="creatureBabble('excited')">⚡ Zoomies</button>
-      <button onclick="creatureBabble('curious')">👽 Warble</button>
-      <button onclick="creatureBabble('grumpy')">🌀 Grumble</button>
+      <div class="btn-row">
+        <button id="btn-mic" class="primary" onclick="toggleLiveMic()">🎙️ Wake Up &amp; Listen</button>
+        <button onclick="speakCreature('wave', 'bwee-oop-pip!')">👋 Chirp</button>
+        <button onclick="speakCreature('excited', 'zwee-krrt-woo-pip!')">⚡ Zoomies</button>
+        <button onclick="speakCreature('curious', 'mrrp-whirrr-tik?')">👽 Warble</button>
+        <button onclick="speakCreature('grumpy', 'grr-wub-bzzt')">🌀 Grumble</button>
+      </div>
+      <div class="settings-row">
+        <label style="display:flex;align-items:center;gap:8px;">
+          Wait Time: <b id="lbl-wait">800</b> ms
+          <input id="rng-wait" type="range" min="400" max="2000" step="100" value="800" oninput="waitMs=Number(this.value);document.getElementById('lbl-wait').textContent=this.value" />
+        </label>
+        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+          <input id="chk-automove" type="checkbox" checked onchange="autoMoveEnabled=this.checked" />
+          Auto-Move (Creature + Camera)
+        </label>
+      </div>
     </div>
   </main>
 
   <dialog id="cloud-dialog">
     <h3 style="margin-top:0;">EZVIZ Cloud Camera Link</h3>
     <p style="font-size:12px;color:var(--muted);margin-top:0;">
-      Connect your EZVIZ Cloud camera bridge so Snazzy physically moves the camera when it chirps.
+      Connect your EZVIZ Cloud camera bridge so Snazzy physically moves the camera.
     </p>
     <div class="form-grid">
       <div class="field full">
@@ -188,10 +197,16 @@
     let micActive = false;
     let micStream = null;
     let analyser = null;
+    let recognition = null;
     let creatureSpeaking = false;
+    let waitMs = 800;
+    let autoMoveEnabled = true;
+    let ollamaReady = false;
+    let pendingTimer = null;
+    let lastTranscript = "";
+    let voiceActiveSince = 0;
+    let lastSoundTs = 0;
     let speechCooldownUntil = 0;
-    let voiceFrames = 0;
-    let silentFrames = 0;
     let bridgeUrl = localStorage.getItem("snazzy_bridge") || "http://127.0.0.1:8000";
 
     function ensureAudio() {
@@ -199,66 +214,67 @@
       if (audioCtx.state === "suspended") audioCtx.resume();
     }
 
-    // Native Web Audio bizarre creature vocalizer (0ms latency, zero language!)
-    function creatureBabble(mood = "random") {
-      ensureAudio();
-      if (mood === "random") {
-        const moods = ["wave", "excited", "curious", "grumpy"];
-        mood = moods[Math.floor(Math.random() * moods.length)];
-      }
+    async function checkOllama() {
+      const badge = document.getElementById("ai-badge");
+      try {
+        const r = await fetch("http://127.0.0.1:11434/api/tags");
+        if (r.ok) {
+          ollamaReady = true;
+          badge.textContent = "AI Brain Ready (No Language)";
+          return;
+        }
+      } catch (_) {}
+      ollamaReady = false;
+      badge.textContent = "Deterministic Creature Brain";
+    }
 
+    // Deterministic AI-guided creature vocalizer (maps gibberish chars -> pitch/timbre, never random!)
+    function speakCreature(mood, gibberish) {
+      ensureAudio();
       creatureSpeaking = true;
       const cr = document.getElementById("creature");
       const mouth = document.getElementById("mouth");
-      const readout = document.getElementById("syllable-readout");
+      document.getElementById("syllable-readout").textContent = gibberish;
       cr.className = `creature mood-${mood}`;
 
-      const syllables = {
-        wave: ["bwee-oop!", "skree-pip!", "zwee-bop-bop!"],
-        excited: ["krrt-zwee-pip-pip-woo!", "brrrt-zip-zaa-wee!", "nyoom-bleep-bzz!"],
-        curious: ["mrrp...ooo?", "whirrr-tik?", "bloop-eeep?"],
-        grumpy: ["grr-wub-bzzt", "nyeh-krrk-blub", "vrrrm-pff"]
-      }[mood] || ["bwee-oop!"];
-      readout.textContent = syllables[Math.floor(Math.random() * syllables.length)];
-
-      // Move eyes wildly
-      const ex = (Math.random() - 0.5) * 14;
-      const ey = (Math.random() - 0.5) * 10;
+      // Look direction based on mood
+      const lookMap = { wave: [5, -2], excited: [0, -5], curious: [-6, -2], grumpy: [-4, 4], nod: [0, 4], look_left: [-7, 0], look_right: [7, 0] };
+      const [ex, ey] = lookMap[mood] || [0, 0];
       document.getElementById("pl").style.transform = `translate(${ex}px, ${ey}px)`;
       document.getElementById("pr").style.transform = `translate(${ex}px, ${ey}px)`;
 
-      // Trigger EZVIZ Cloud PTZ movement if connected
-      const gestureMap = { wave: "wave", excited: "excited", curious: "curious", grumpy: "shake" };
+      // Move EZVIZ Cloud camera
+      const gestureMap = { wave: "wave", excited: "excited", curious: "curious", grumpy: "shake", nod: "nod", look_left: "look_left", look_right: "look_right" };
       fetch(`${bridgeUrl.replace(/\/$/, "")}/api/robot/gesture/${gestureMap[mood] || "nod"}`, { method: "POST" }).catch(() => {});
 
+      // Split gibberish into structured syllables
+      const tokens = gibberish.split(/[^a-zA-Z0-9]+/).filter(Boolean).slice(0, 6);
+      if (tokens.length === 0) tokens.push("bwee", "oop");
+
       const now = audioCtx.currentTime;
-      const noteCount = mood === "excited" ? 7 : mood === "grumpy" ? 4 : 5;
       let t = now;
 
-      for (let i = 0; i < noteCount; i++) {
-        const dur = mood === "excited" ? 0.065 + Math.random() * 0.05 : 0.09 + Math.random() * 0.09;
+      tokens.forEach((tok, idx) => {
+        const code = tok.charCodeAt(0) + (tok.charCodeAt(tok.length - 1) || 0);
+        const dur = mood === "excited" ? 0.08 : mood === "grumpy" ? 0.14 : 0.11;
         const osc = audioCtx.createOscillator();
         const mod = audioCtx.createOscillator();
         const modGain = audioCtx.createGain();
         const gain = audioCtx.createGain();
 
-        const baseFreq = mood === "grumpy"
-          ? 140 + Math.random() * 140
+        const base = mood === "grumpy"
+          ? 140 + (code % 90)
           : mood === "curious"
-          ? 380 + Math.random() * 480
-          : 320 + Math.random() * 720;
+          ? 380 + (code % 220)
+          : 300 + (code % 340);
+        const ratio = mood === "curious" && idx === tokens.length - 1 ? 1.55 : (idx % 2 === 0 ? 1.25 : 0.78);
 
-        osc.type = mood === "grumpy" ? "sawtooth" : (i % 2 === 0 ? "triangle" : "sine");
-        osc.frequency.setValueAtTime(baseFreq, t);
+        osc.type = mood === "grumpy" ? "sawtooth" : (idx % 2 === 0 ? "triangle" : "sine");
+        osc.frequency.setValueAtTime(base, t);
+        osc.frequency.exponentialRampToValueAtTime(Math.max(80, base * ratio), t + dur);
 
-        const endFreq = mood === "curious" && i === noteCount - 1
-          ? baseFreq * 1.65
-          : baseFreq * (0.55 + Math.random() * 1.15);
-        osc.frequency.exponentialRampToValueAtTime(Math.max(70, endFreq), t + dur);
-
-        // Alien FM warble
-        mod.frequency.setValueAtTime(18 + Math.random() * 45, t);
-        modGain.gain.setValueAtTime(40 + Math.random() * 120, t);
+        mod.frequency.setValueAtTime(mood === "excited" ? 38 : 22, t);
+        modGain.gain.setValueAtTime(mood === "grumpy" ? 45 : 85, t);
         mod.connect(modGain);
         modGain.connect(osc.frequency);
 
@@ -268,22 +284,19 @@
 
         osc.connect(gain);
         gain.connect(audioCtx.destination);
-        osc.start(t);
-        mod.start(t);
-        osc.stop(t + dur + 0.01);
-        mod.stop(t + dur + 0.01);
+        osc.start(t); mod.start(t);
+        osc.stop(t + dur + 0.01); mod.stop(t + dur + 0.01);
 
-        // Animate mouth per syllable
         const delayMs = Math.round((t - now) * 1000);
         setTimeout(() => {
-          mouth.style.height = `${16 + Math.round(Math.random() * 22)}px`;
-          mouth.style.width = `${34 + Math.round(Math.random() * 34)}px`;
+          mouth.style.height = `${18 + (code % 18)}px`;
+          mouth.style.width = `${38 + (code % 28)}px`;
         }, delayMs);
 
-        t += dur + 0.02 + Math.random() * 0.03;
-      }
+        t += dur + 0.03;
+      });
 
-      const totalMs = Math.round((t - now) * 1000) + 120;
+      const totalMs = Math.round((t - now) * 1000) + 160;
       setTimeout(() => {
         mouth.style.height = "14px";
         mouth.style.width = "58px";
@@ -291,20 +304,59 @@
         document.getElementById("pl").style.transform = "translate(0,0)";
         document.getElementById("pr").style.transform = "translate(0,0)";
         creatureSpeaking = false;
-        speechCooldownUntil = performance.now() + 350;
+        speechCooldownUntil = performance.now() + 400;
       }, totalMs);
+    }
+
+    async function respondWithAI(heardText, durationMs) {
+      if (creatureSpeaking) return;
+      document.getElementById("heard-readout").textContent = heardText ? `Heard: "${heardText}"` : `Heard voice (${Math.round(durationMs)} ms)`;
+      document.getElementById("syllable-readout").textContent = "*thinking...*";
+
+      let mood = durationMs > 1400 ? "excited" : heardText.includes("?") ? "curious" : "wave";
+      let gib = mood === "excited" ? "zwee-pip-krrt-woo!" : mood === "curious" ? "mrrp-whirrr-tik?" : "bwee-oop-pip!";
+
+      if (ollamaReady && heardText) {
+        try {
+          const r = await fetch("http://127.0.0.1:11434/api/chat", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              model: "llama3.2:latest",
+              messages: [
+                {
+                  role: "system",
+                  content: "You are Snazzy, a bizarre little alien creature that NEVER speaks human words. Reply ONLY in format MOOD|GIBBERISH where MOOD is one of wave,excited,curious,grumpy,nod and GIBBERISH is 3-4 short alien syllables with hyphens (example: curious|mrrp-tik-zwee?)."
+                },
+                { role: "user", content: heardText }
+              ],
+              stream: false,
+              keep_alive: "30m",
+              options: { num_predict: 20, temperature: 0.4 }
+            })
+          });
+          const data = await r.json();
+          const raw = (data.message && data.message.content || "").trim();
+          const parts = raw.split("|");
+          if (parts.length === 2) {
+            const m = parts[0].trim().toLowerCase();
+            if (["wave", "excited", "curious", "grumpy", "nod"].includes(m)) mood = m;
+            gib = parts[1].trim().slice(0, 36) || gib;
+          }
+        } catch (_) {}
+      }
+      speakCreature(mood, gib);
     }
 
     async function toggleLiveMic() {
       ensureAudio();
       const btn = document.getElementById("btn-mic");
-      const badge = document.getElementById("status-badge");
       if (micActive) {
         micActive = false;
         if (micStream) micStream.getTracks().forEach(t => t.stop());
+        if (recognition) { try { recognition.stop(); } catch (_) {} }
         btn.className = "primary";
-        btn.textContent = "🎙️ Wake Up & Listen (Mic)";
-        badge.textContent = "Sleeping";
+        btn.textContent = "🎙️ Wake Up & Listen";
         document.getElementById("mic-meter").style.width = "0%";
         return;
       }
@@ -317,9 +369,21 @@
         src.connect(analyser);
         micActive = true;
         btn.className = "live";
-        btn.textContent = "👂 Listening to You (Click to Mute)";
-        badge.textContent = "Snazzy Awake!";
-        creatureBabble("wave");
+        btn.textContent = "👂 Listening (Click to Mute)";
+
+        const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (SR) {
+          recognition = new SR();
+          recognition.continuous = true;
+          recognition.interimResults = true;
+          recognition.onresult = (e) => {
+            const res = e.results[e.results.length - 1];
+            if (res) lastTranscript = res[0].transcript.trim();
+          };
+          recognition.onend = () => { if (micActive) { try { recognition.start(); } catch (_) {} } };
+          recognition.start();
+        }
+        speakCreature("wave", "bwee-oop!");
         listenLoop();
       } catch (e) {
         alert("Please allow microphone access so Snazzy can hear you!");
@@ -336,63 +400,79 @@
         sum += v * v;
       }
       const rms = Math.sqrt(sum / buf.length);
-      const pct = Math.min(100, Math.round(rms * 420));
-      document.getElementById("mic-meter").style.width = `${pct}%`;
+      document.getElementById("mic-meter").style.width = `${Math.min(100, Math.round(rms * 420))}%`;
 
       const now = performance.now();
       if (!creatureSpeaking && now > speechCooldownUntil) {
         if (rms > 0.035) {
-          voiceFrames++;
-          silentFrames = 0;
-          // Eyes perk up while hearing you
+          if (!voiceActiveSince) voiceActiveSince = now;
+          lastSoundTs = now;
+          clearTimeout(pendingTimer);
+          pendingTimer = null;
           document.getElementById("pl").style.transform = "translate(0, -4px)";
           document.getElementById("pr").style.transform = "translate(0, -4px)";
-        } else if (voiceFrames > 5) {
-          silentFrames++;
-          if (silentFrames > 8) {
-            const mood = voiceFrames > 28 ? "excited" : voiceFrames > 14 ? "curious" : "wave";
-            voiceFrames = 0;
-            silentFrames = 0;
-            creatureBabble(mood);
-          }
+        } else if (voiceActiveSince && (now - lastSoundTs >= waitMs)) {
+          const dur = lastSoundTs - voiceActiveSince;
+          const txt = lastTranscript;
+          voiceActiveSince = 0;
+          lastTranscript = "";
+          if (dur > 180) respondWithAI(txt, dur);
         }
       }
       requestAnimationFrame(listenLoop);
     }
 
-    async function saveCloudCamera() {
-      bridgeUrl = document.getElementById("cam-bridge").value.trim() || "http://127.0.0.1:8000";
-      localStorage.setItem("snazzy_bridge", bridgeUrl);
-      const email = document.getElementById("cam-email").value.trim();
-      const pass = document.getElementById("cam-pass").value;
-      const serial = document.getElementById("cam-serial").value.trim();
-      const region = document.getElementById("cam-region").value.trim();
-      try {
-        const cfg = await fetch(`${bridgeUrl.replace(/\/$/, "")}/api/config`).then(r => r.json());
-        cfg.ezviz_cloud_email = email;
-        cfg.ezviz_cloud_password = pass;
-        cfg.ezviz_device_serial = serial;
-        cfg.ezviz_cloud_region = region;
-        await fetch(`${bridgeUrl.replace(/\/$/, "")}/api/config`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(cfg)
-        });
-        document.getElementById("status-badge").textContent = "Cloud Camera Linked!";
-      } catch (_) {
-        document.getElementById("status-badge").textContent = "Saved (Bridge offline)";
-      }
-      document.getElementById("cloud-dialog").close();
-      creatureBabble("excited");
-    }
+    // Autonomous Auto-Move (creature + EZVIZ Cloud camera)
+    const autoMoves = ["look_left", "look_right", "curious", "nod"];
+    let autoIdx = 0;
+    setInterval(() => {
+      if (!autoMoveEnabled || creatureSpeaking || voiceActiveSince) return;
+      const mv = autoMoves[autoIdx % autoMoves.length];
+      autoIdx++;
+      const cr = document.getElementById("creature");
+      cr.className = `creature mood-${mv}`;
+      const eyeMap = { look_left: [-7, 0], look_right: [7, 0], curious: [-4, -3], nod: [0, 4] };
+      const [ex, ey] = eyeMap[mv];
+      document.getElementById("pl").style.transform = `translate(${ex}px, ${ey}px)`;
+      document.getElementById("pr").style.transform = `translate(${ex}px, ${ey}px)`;
+      fetch(`${bridgeUrl.replace(/\/$/, "")}/api/robot/gesture/${mv}`, { method: "POST" }).catch(() => {});
+      setTimeout(() => {
+        if (!creatureSpeaking) {
+          cr.className = "creature";
+          document.getElementById("pl").style.transform = "translate(0,0)";
+          document.getElementById("pr").style.transform = "translate(0,0)";
+        }
+      }, 900);
+    }, 3600);
 
-    // Random natural blinking
+    // Natural blinking
     setInterval(() => {
       const el = document.getElementById("eye-l");
       const er = document.getElementById("eye-r");
       el.classList.add("blink"); er.classList.add("blink");
       setTimeout(() => { el.classList.remove("blink"); er.classList.remove("blink"); }, 110);
     }, 3400);
+
+    async function saveCloudCamera() {
+      bridgeUrl = document.getElementById("cam-bridge").value.trim() || "http://127.0.0.1:8000";
+      localStorage.setItem("snazzy_bridge", bridgeUrl);
+      try {
+        const cfg = await fetch(`${bridgeUrl.replace(/\/$/, "")}/api/config`).then(r => r.json());
+        cfg.ezviz_cloud_email = document.getElementById("cam-email").value.trim();
+        cfg.ezviz_cloud_password = document.getElementById("cam-pass").value;
+        cfg.ezviz_device_serial = document.getElementById("cam-serial").value.trim();
+        cfg.ezviz_cloud_region = document.getElementById("cam-region").value.trim();
+        await fetch(`${bridgeUrl.replace(/\/$/, "")}/api/config`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(cfg)
+        });
+      } catch (_) {}
+      document.getElementById("cloud-dialog").close();
+      speakCreature("excited", "krrt-zwee-pip!");
+    }
+
+    checkOllama();
   </script>
 </body>
 </html>
