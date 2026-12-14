@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pt
+config.local.json
+captures/
+.DS_Store
+*.log

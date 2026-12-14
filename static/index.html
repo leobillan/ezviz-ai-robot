@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EZVIZ C6/H6c AI Hunter Tracker</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span>EZVIZ C6/H6c // AI HUNTER</span>
+      <span id="mode-badge" class="badge">IDLE</span>
+      <span id="rec-badge" class="badge" style="display:none;">REC</span>
+      <span id="fps-badge" class="badge">0 FPS</span>
+      <span id="source-status" style="font-size:12px;color:var(--muted);">Connecting...</span>
+    </div>
+    <div class="top-actions">
+      <button onclick="takeSnapshot()">📸 Snap Photo</button>
+      <button onclick="openCapturesFolder()">📂 Open Captures</button>
+      <button class="primary" onclick="openSettings()">⚙️ Camera & Settings</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="feeds-grid">
+      <div class="card">
+        <div class="card-header">
+          <span>Live Window Feed (Click any person to lock)</span>
+          <span id="reacq-count">Recoveries: 0</span>
+        </div>
+        <div class="video-wrap">
+          <img id="main-stream" src="/api/stream/main" alt="Live Feed" />
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <span>Target Lock Zoom Cam</span>
+          <span id="zoom-readout">1.0x</span>
+        </div>
+        <div class="video-wrap">
+          <img id="zoom-stream" src="/api/stream/zoom" alt="Zoomed Target Feed" />
+        </div>
+      </div>
+    </section>
+
+    <section class="controls-grid">
+      <div class="card">
+        <div class="card-header">
+          <span>Target Lock & Naming</span>
+          <button class="danger" onclick="unlockTarget()">Unlock</button>
+        </div>
+        <div class="row">
+          <input id="target-name-input" type="text" placeholder="Target Name (e.g. Intruder)" style="flex:1;" />
+          <button class="primary" onclick="saveTargetName()">Set Target Name</button>
+        </div>
+        <div style="font-size:12px;color:var(--muted);margin-bottom:4px;">Detected People (click to lock):</div>
+        <div id="det-pills" class="det-pills"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header"><span>Pursuit & AI Recovery</span></div>
+        <label class="toggle"><span>Auto-Lock on Detection</span><input id="chk-autolock" type="checkbox" onchange="pushQuickSettings()" /></label>
+        <label class="toggle"><span>High-Speed Aggressive Pursuit</span><input id="chk-aggressive" type="checkbox" onchange="pushQuickSettings()" /></label>
+        <label class="toggle"><span>AI Lost-Target Recovery</span><input id="chk-recovery" type="checkbox" onchange="pushQuickSettings()" /></label>
+        <label class="toggle"><span>Window Watch Zone</span><input id="chk-watchzone" type="checkbox" onchange="pushQuickSettings()" /></label>
+        <div class="slider-row">
+          <span>Digital Zoom (<b id="lbl-zoom">2.4</b>x)</span>
+          <input id="rng-zoom" type="range" min="1.0" max="4.0" step="0.1" oninput="lblZoom(this.value)" onchange="pushQuickSettings()" />
+        </div>
+        <div class="slider-row">
+          <span>Max PTZ Speed (<b id="lbl-speed">1.0</b>)</span>
+          <input id="rng-speed" type="range" min="0.2" max="1.0" step="0.05" oninput="lblSpeed(this.value)" onchange="pushQuickSettings()" />
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <span>PTZ Control</span>
+          <span id="ptz-status" style="font-size:11px;">PTZ: virtual</span>
+        </div>
+        <div class="dpad">
+          <div></div>
+          <button onclick="nudge(0, 0.85)">▲</button>
+          <div></div>
+          <button onclick="nudge(-0.85, 0)">◀</button>
+          <button onclick="ptzHome()" title="Go Home">⌂</button>
+          <button onclick="nudge(0.85, 0)">▶</button>
+          <div></div>
+          <button onclick="nudge(0, -0.85)">▼</button>
+          <div></div>
+        </div>
+        <div class="row" style="justify-content:center;margin-top:8px;">
+          <button onclick="ptzSetHome()">Set Home</button>
+          <button class="danger" onclick="ptzStop()">Stop</button>
+        </div>
+        <div id="telemetry-vec" style="text-align:center;font-size:12px;color:var(--muted);"></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-header">
+        <span>Little AI Robot Companion (Gemini Multimodal)</span>
+        <span id="robot-mic-status" style="font-size:11px;color:var(--muted);">Mic Off</span>
+      </div>
+      <div class="robot-card">
+        <div id="robot-avatar" class="robot-avatar">
+          <div class="robot-antenna"></div>
+          <div class="robot-eyes">
+            <div class="robot-eye"><div class="robot-pupil" id="pupil-l"></div></div>
+            <div class="robot-eye"><div class="robot-pupil" id="pupil-r"></div></div>
+          </div>
+          <div class="robot-mouth"></div>
+        </div>
+        <div class="robot-chat">
+          <div id="robot-bubble" class="robot-bubble">Say "Hello" into your mic while I'm looking at you!</div>
+          <div class="row" style="margin-bottom:0;">
+            <button id="btn-mic" onclick="toggleMic()">🎤 Mic Listen</button>
+            <button onclick="waveRobot()">👋 Wave Hello</button>
+            <input id="robot-text-input" type="text" placeholder="Or type to the robot (e.g. Hello!)..." style="flex:1;" onkeydown="if(event.key==='Enter')sendRobotText()" />
+            <button class="primary" onclick="sendRobotText()">Talk</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-header">
+        <span>Mac Captures (Photos & MP4 Clips) — <span id="cap-dir-label"></span></span>
+        <button onclick="refreshCaptures()">Refresh</button>
+      </div>
+      <div id="gallery" class="gallery"></div>
+    </section>
+  </main>
+
+  <dialog id="settings-dialog">
+    <h3 style="margin-top:0;">EZVIZ C6 / H6c & Capture Settings</h3>
+    <div class="form-grid">
+      <div class="form-field full">
+        <label>Video Source Mode</label>
+        <select id="cfg-source">
+          <option value="rtsp">EZVIZ C6 / H6c (Local RTSP + ONVIF)</option>
+          <option value="webcam">Mac Webcam (Local Test)</option>
+          <option value="simulator">Window Simulator (Demo)</option>
+        </select>
+      </div>
+      <div class="form-field">
+        <label>Camera IP Address</label>
+        <input id="cfg-ip" type="text" placeholder="e.g. 192.168.1.45" />
+      </div>
+      <div class="form-field">
+        <label>Verification Code (Password)</label>
+        <input id="cfg-pass" type="password" placeholder="6-char sticker code" />
+      </div>
+      <div class="form-field">
+        <label>Username</label>
+        <input id="cfg-user" type="text" value="admin" />
+      </div>
+      <div class="form-field">
+        <label>RTSP Port</label>
+        <input id="cfg-rtsp-port" type="number" value="554" />
+      </div>
+      <div class="form-field">
+        <label>RTSP Path</label>
+        <input id="cfg-rtsp-path" type="text" value="/h264_stream" />
+      </div>
+      <div class="form-field">
+        <label>ONVIF Port</label>
+        <input id="cfg-onvif-port" type="number" value="8000" />
+      </div>
+      <div class="form-field full">
+        <label>Mac Captures Folder</label>
+        <input id="cfg-capdir" type="text" />
+      </div>
+      <div class="form-field full">
+        <label>Gemini API Key (<a href="https://aistudio.google.com/apikey" target="_blank" style="color:var(--accent);">Get key at Google AI Studio</a>)</label>
+        <input id="cfg-gemini-key" type="password" placeholder="AIza..." />
+      </div>
+      <div class="form-field full">
+        <label style="display:flex;align-items:center;gap:8px;flex-direction:row;">
+          <input id="cfg-cam-mic" type="checkbox" /> Listen from Camera Built-in Mic (RTSP Audio, no Mac needed)
+        </label>
+      </div>
+      <div class="form-field full">
+        <label style="display:flex;align-items:center;gap:8px;flex-direction:row;">
+          <input id="cfg-cam-speaker" type="checkbox" /> Attempt Camera Speaker Backchannel (ONVIF/RTSP)
+        </label>
+      </div>
+      <div class="form-field">
+        <label>EZVIZ Cloud Email (100km PTZ)</label>
+        <input id="cfg-cloud-email" type="text" placeholder="you@example.com" />
+      </div>
+      <div class="form-field">
+        <label>EZVIZ Cloud Password</label>
+        <input id="cfg-cloud-pass" type="password" placeholder="EZVIZ app password" />
+      </div>
+      <div class="form-field">
+        <label>Device Serial (9-char on sticker)</label>
+        <input id="cfg-cloud-serial" type="text" placeholder="e.g. C12345678" />
+      </div>
+      <div class="form-field">
+        <label>EZVIZ Cloud Region</label>
+        <input id="cfg-cloud-region" type="text" value="apiieu.ezvizlife.com" />
+      </div>
+    </div>
+    <div class="row" style="justify-content:flex-end;margin-top:14px;">
+      <button onclick="document.getElementById('settings-dialog').close()">Cancel</button>
+      <button class="primary" onclick="saveSettings()">Save & Connect</button>
+    </div>
+  </dialog>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
