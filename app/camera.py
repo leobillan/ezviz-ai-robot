@@ -135,6 +135,11 @@ class VideoEngine:
             if self.cfg.source_mode == "simulator":
                 frame = self._generate_sim_frame(time.monotonic())
                 time.sleep(0.03)
+            elif self.cfg.source_mode == "ezviz_cloud":
+                frame = self._grab_ezviz_cloud_frame()
+                if frame is None:
+                    frame = self._placeholder(self._source_status)
+                time.sleep(1.2)
             else:
                 if cap is None or not cap.isOpened():
                     if time.monotonic() - last_open >= 3.0:
@@ -166,6 +171,31 @@ class VideoEngine:
 
         if cap is not None:
             cap.release()
+
+    def _grab_ezviz_cloud_frame(self) -> Optional[np.ndarray]:
+        client = self.ptz._cloud_client
+        serial = self.ptz._cloud_serial
+        if not client or not serial:
+            self._source_status = "Login to EZVIZ API first for Cloud Feed"
+            return None
+        try:
+            import urllib.request
+            res = client.capture_picture(serial, 1)
+            url = None
+            if isinstance(res, dict):
+                url = res.get("picUrl") or (res.get("data") or {}).get("picUrl")
+            if not url:
+                self._source_status = f"Cloud snapshot returned no URL ({serial})"
+                return None
+            raw_bytes = urllib.request.urlopen(url, timeout=5).read()
+            arr = np.frombuffer(raw_bytes, dtype=np.uint8)
+            img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+            if img is not None:
+                self._source_status = f"EZVIZ Cloud Feed ({serial})"
+                return img
+        except Exception as exc:
+            self._source_status = f"Cloud Feed error: {str(exc)[:60]}"
+        return None
 
     def _placeholder(self, msg: str) -> np.ndarray:
         img = np.zeros((360, 640, 3), dtype=np.uint8)

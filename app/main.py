@@ -134,7 +134,7 @@ async def ezviz_login(req: EzvizLoginReq) -> Dict[str, Any]:
 @app.post("/api/connect_auto")
 async def api_connect_auto(req: ConnectAutoReq) -> Dict[str, Any]:
     global cfg
-    cfg.source_mode = req.source_mode if req.source_mode in ("rtsp", "webcam", "simulator") else "rtsp"
+    cfg.source_mode = req.source_mode if req.source_mode in ("rtsp", "ezviz_cloud", "webcam", "simulator") else "rtsp"
     if req.ip.strip():
         cfg.camera_ip = req.ip.strip()
     if req.password:

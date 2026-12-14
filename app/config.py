@@ -10,7 +10,7 @@ CONFIG_PATH = Path(__file__).resolve().parent.parent / "config.local.json"
 
 class AppConfig(BaseModel):
     # Camera Connection
-    source_mode: Literal["rtsp", "webcam", "simulator"] = "simulator"
+    source_mode: Literal["rtsp", "ezviz_cloud", "webcam", "simulator"] = "simulator"
     camera_ip: str = ""
     rtsp_port: int = 554
     rtsp_path: str = "/h264_stream"
