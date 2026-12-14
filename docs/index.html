@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Robot Companion</title>
+  <style>
+    :root {
+      --bg: #090d14; --panel: #111723; --panel-2: #172030;
+      --border: #253047; --text: #e8eef8; --muted: #8b9bb4;
+      --accent: #38bdf8; --ok: #22c55e;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", sans-serif;
+      background: var(--bg); color: var(--text);
+    }
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 14px 22px; background: var(--panel); border-bottom: 1px solid var(--border);
+      flex-wrap: wrap; gap: 10px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 15px; }
+    .badge { padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; background: #1e293b; color: var(--accent); }
+    .badge.ok { color: #86efac; background: #14532d; }
+    .container { max-width: 960px; margin: 0 auto; padding: 20px; display: flex; flex-direction: column; gap: 16px; }
+    .stage { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    @media (max-width: 760px) { .stage { grid-template-columns: 1fr; } }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 18px; }
+    .robot-stage { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; min-height: 290px; }
+    .robot-avatar {
+      width: 156px; height: 156px; border-radius: 30px;
+      background: radial-gradient(circle at 50% 35%, #1e2d4a, #0b101b);
+      border: 2px solid var(--accent);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      position: relative; box-shadow: 0 0 32px rgba(56, 189, 248, 0.16);
+      transition: transform 0.25s;
+    }
+    .robot-avatar.gesture-wave, .robot-avatar.gesture-excited { animation: waveAnim 0.32s ease-in-out 3; border-color: var(--ok); }
+    .robot-avatar.gesture-nod { animation: nodAnim 0.28s ease-in-out 2; }
+    .robot-avatar.gesture-curious { transform: rotate(-8deg); }
+    .robot-avatar.gesture-shake { animation: shakeAnim 0.26s ease-in-out 2; }
+    @keyframes waveAnim { 0%,100%{transform:rotate(0)} 25%{transform:rotate(-10deg) translateY(-7px)} 75%{transform:rotate(10deg) translateY(-7px)} }
+    @keyframes nodAnim { 0%,100%{transform:translateY(0)} 50%{transform:translateY(10px)} }
+    @keyframes shakeAnim { 0%,100%{transform:translateX(0)} 25%{transform:translateX(-8px)} 75%{transform:translateX(8px)} }
+
+    .robot-antenna { width: 5px; height: 18px; background: var(--accent); position: absolute; top: -18px; border-radius: 3px; }
+    .robot-antenna::after { content: ""; width: 12px; height: 12px; border-radius: 50%; background: #38bdf8; position: absolute; top: -7px; left: -3.5px; box-shadow: 0 0 10px #38bdf8; }
+    .robot-eyes { display: flex; gap: 22px; margin-bottom: 16px; }
+    .robot-eye { width: 30px; height: 30px; border-radius: 50%; background: #07101d; border: 2px solid #38bdf8; position: relative; overflow: hidden; }
+    .robot-pupil { width: 12px; height: 12px; border-radius: 50%; background: #38bdf8; position: absolute; top: 7px; left: 7px; transition: transform 0.12s ease; }
+    .robot-mouth { width: 44px; height: 9px; border-radius: 5px; background: #38bdf8; opacity: 0.85; }
+    .robot-avatar.speaking .robot-mouth { animation: talkMouth 0.15s infinite alternate; }
+    @keyframes talkMouth { from { height: 5px; } to { height: 18px; } }
+
+    .gestures { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+    button {
+      background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
+      border-radius: 9px; padding: 9px 14px; font-size: 13px; font-weight: 600; cursor: pointer;
+    }
+    button:hover { border-color: var(--accent); }
+    button.primary { background: #0284c7; border-color: #38bdf8; }
+    button.mic-on { background: #14532d; border-color: #22c55e; color: #86efac; }
+
+    .cam-box {
+      background: #05070b; border: 1px solid var(--border); border-radius: 10px;
+      aspect-ratio: 16/9; display: flex; align-items: center; justify-content: center;
+      overflow: hidden; position: relative;
+    }
+    .cam-box video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+    .chat-log {
+      background: #0a0d14; border: 1px solid var(--border); border-radius: 10px;
+      padding: 12px; height: 220px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px;
+    }
+    .msg { padding: 8px 12px; border-radius: 10px; font-size: 14px; max-width: 85%; line-height: 1.4; }
+    .msg.user { align-self: flex-end; background: #0c4a6e; color: #e0f2fe; }
+    .msg.bot { align-self: flex-start; background: var(--panel-2); border: 1px solid var(--border); }
+    .row { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
+    input[type="text"], select {
+      background: #0a0d14; color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 9px 12px; font-size: 13px;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span>🤖 AI Robot</span>
+      <span id="model-badge" class="badge">Checking Mac Model...</span>
+      <span id="latency-badge" class="badge">-- ms</span>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;">
+      <select id="model-select" onchange="selectedModel=this.value">
+        <option value="llama3.2:latest">llama3.2 (Fast &lt;1s)</option>
+        <option value="qwen2.5:3b">qwen2.5:3b</option>
+      </select>
+      <button onclick="resetChat()">New Chat</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="stage">
+      <div class="card robot-stage">
+        <div id="robot-avatar" class="robot-avatar">
+          <div class="robot-antenna"></div>
+          <div class="robot-eyes">
+            <div class="robot-eye"><div class="robot-pupil" id="pl"></div></div>
+            <div class="robot-eye"><div class="robot-pupil" id="pr"></div></div>
+          </div>
+          <div class="robot-mouth"></div>
+        </div>
+        <div class="gestures">
+          <button onclick="playAction('wave')">👋 Wave</button>
+          <button onclick="playAction('nod')">👍 Nod</button>
+          <button onclick="playAction('curious')">🤔 Curious</button>
+          <button onclick="playAction('excited')">🎉 Excited</button>
+        </div>
+      </div>
+
+      <div class="card" style="display:flex;flex-direction:column;gap:10px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--muted);font-weight:700;">
+          <span>CAMERA VIEW</span>
+          <button onclick="enableCam()">📷 Enable Camera</button>
+        </div>
+        <div class="cam-box">
+          <video id="cam-video" autoplay playsinline muted></video>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div id="chat-log" class="chat-log">
+        <div class="msg bot">Click <b>Start Conversation</b> and talk to me — no API key needed!</div>
+      </div>
+      <div class="row">
+        <button id="btn-mic" class="primary" onclick="toggleMic()">🎙️ Start Conversation</button>
+        <input id="txt-input" type="text" placeholder="Or type anything..." style="flex:1;" onkeydown="if(event.key==='Enter')sendText()" />
+        <button onclick="sendText()">Send</button>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const OLLAMA_URL = "http://127.0.0.1:11434/api/chat";
+    let selectedModel = "llama3.2:latest";
+    let ollamaReady = false;
+    let micActive = false;
+    let isSpeaking = false;
+    let recognition = null;
+
+    const SYSTEM = "You are a friendly, expressive little AI robot. Have a natural, fluid voice conversation in 1 to 2 short spoken sentences (no markdown or emojis). End with one movement tag: [WAVE], [NOD], [CURIOUS], [EXCITED], or [SHAKE].";
+    let history = [{ role: "system", content: SYSTEM }];
+
+    async function checkOllama() {
+      const badge = document.getElementById("model-badge");
+      try {
+        const r = await fetch("http://127.0.0.1:11434/api/tags");
+        if (r.ok) {
+          ollamaReady = true;
+          badge.textContent = "Mac Local AI Ready";
+          badge.classList.add("ok");
+          return;
+        }
+      } catch (_) {}
+      ollamaReady = false;
+      badge.textContent = "Built-in Browser Mode";
+    }
+
+    function appendMsg(role, text, meta = "") {
+      const log = document.getElementById("chat-log");
+      const div = document.createElement("div");
+      div.className = `msg ${role}`;
+      div.textContent = meta ? `${text} (${meta})` : text;
+      log.appendChild(div);
+      log.scrollTop = log.scrollHeight;
+    }
+
+    function playAction(action) {
+      const av = document.getElementById("robot-avatar");
+      av.classList.remove("gesture-wave", "gesture-nod", "gesture-curious", "gesture-excited", "gesture-shake");
+      void av.offsetWidth;
+      av.classList.add(`gesture-${action}`);
+      // Also move eyes expressively
+      const dx = action === "curious" ? -4 : action === "wave" ? 4 : 0;
+      const dy = action === "nod" ? 4 : action === "excited" ? -4 : 0;
+      document.getElementById("pl").style.transform = `translate(${dx}px, ${dy}px)`;
+      document.getElementById("pr").style.transform = `translate(${dx}px, ${dy}px)`;
+      setTimeout(() => {
+        av.classList.remove(`gesture-${action}`);
+        document.getElementById("pl").style.transform = "translate(0,0)";
+        document.getElementById("pr").style.transform = "translate(0,0)";
+      }, 1100);
+      // Optional EZVIZ local PTZ bridge if running
+      fetch(`http://127.0.0.1:8000/api/robot/gesture/${action}`, { method: "POST" }).catch(() => {});
+    }
+
+    function speak(text) {
+      const av = document.getElementById("robot-avatar");
+      isSpeaking = true;
+      if (recognition && micActive) { try { recognition.stop(); } catch (_) {} }
+      av.classList.add("speaking");
+      const done = () => {
+        av.classList.remove("speaking");
+        isSpeaking = false;
+        if (micActive && recognition) { try { recognition.start(); } catch (_) {} }
+      };
+      if ("speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(text);
+        u.pitch = 1.12;
+        u.rate = 1.1;
+        u.onend = done;
+        u.onerror = done;
+        window.speechSynthesis.speak(u);
+      } else {
+        done();
+      }
+    }
+
+    async function askRobot(userText) {
+      if (!userText.trim()) return;
+      appendMsg("user", userText);
+      history.push({ role: "user", content: userText });
+      if (history.length > 15) history = [history[0], ...history.slice(-14)];
+
+      const t0 = performance.now();
+      let raw = "";
+      if (ollamaReady) {
+        try {
+          const r = await fetch(OLLAMA_URL, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              model: selectedModel,
+              messages: history,
+              stream: false,
+              keep_alive: "30m",
+              options: { num_predict: 60, temperature: 0.7 }
+            })
+          });
+          const data = await r.json();
+          raw = (data.message && data.message.content) || "";
+        } catch (_) {
+          ollamaReady = false;
+        }
+      }
+      if (!raw) {
+        const lower = userText.toLowerCase();
+        if (lower.includes("hello") || lower.includes("hi") || lower.includes("hey")) {
+          raw = "Hello hello! Great to see you, how is your day going? [WAVE]";
+        } else if (lower.includes("how are you")) {
+          raw = "I am doing awesome and ready to chat with you! [EXCITED]";
+        } else {
+          raw = "I heard you loud and clear! Tell me more about that. [NOD]";
+        }
+      }
+
+      const ms = Math.round(performance.now() - t0);
+      document.getElementById("latency-badge").textContent = `${ms} ms`;
+
+      const match = raw.match(/\[?\b(WAVE|NOD|SHAKE|CURIOUS|EXCITED)\b\]?/i);
+      const action = match ? match[1].toLowerCase() : "nod";
+      const clean = raw.replace(/\[?\b(WAVE|NOD|SHAKE|CURIOUS|EXCITED)\b\]?/gi, "").trim() || "Hello!";
+
+      history.push({ role: "assistant", content: clean });
+      playAction(action);
+      appendMsg("bot", clean, `${ms} ms`);
+      speak(clean);
+    }
+
+    function sendText() {
+      const inp = document.getElementById("txt-input");
+      const val = inp.value.trim();
+      if (!val) return;
+      inp.value = "";
+      askRobot(val);
+    }
+
+    function resetChat() {
+      history = [{ role: "system", content: SYSTEM }];
+      document.getElementById("chat-log").innerHTML = '<div class="msg bot">Fresh chat ready! Talk to me anytime.</div>';
+    }
+
+    async function enableCam() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+        document.getElementById("cam-video").srcObject = stream;
+      } catch (e) {
+        alert("Camera permission denied or unavailable.");
+      }
+    }
+
+    function toggleMic() {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      const btn = document.getElementById("btn-mic");
+      if (!SR) { alert("Please use Chrome or Safari for voice conversation."); return; }
+      if (micActive) {
+        micActive = false;
+        if (recognition) recognition.stop();
+        btn.classList.remove("mic-on");
+        btn.textContent = "🎙️ Start Conversation";
+        return;
+      }
+      micActive = true;
+      btn.classList.add("mic-on");
+      btn.textContent = "🎙️ Listening (Click to Stop)";
+      recognition = new SR();
+      recognition.continuous = true;
+      recognition.interimResults = false;
+      recognition.lang = "en-US";
+      recognition.onresult = (e) => {
+        const last = e.results[e.results.length - 1];
+        if (last && last.isFinal) {
+          const t = last[0].transcript.trim();
+          if (t) askRobot(t);
+        }
+      };
+      recognition.onend = () => {
+        if (micActive && !isSpeaking) { try { recognition.start(); } catch (_) {} }
+      };
+      recognition.start();
+    }
+
+    checkOllama();
+  </script>
+</body>
+</html>
