@@ -12,6 +12,7 @@ import cv2
 import numpy as np
 import requests
 
+from .cam_speaker import play_on_camera_speaker
 from .config import AppConfig
 from .ptz import PTZController
 
@@ -78,6 +79,12 @@ class RobotCompanion:
 
         # Trigger physical camera movement immediately
         self.ptz.perform_gesture(action)
+
+        # Play real voice on local camera speaker (not cloud) if connected
+        cam_speaker_ok, cam_speaker_msg = False, "disabled"
+        if cfg.camera_ip.strip():
+            cam_speaker_ok, cam_speaker_msg = play_on_camera_speaker(clean_reply, cfg)
+
         latency_ms = int((time.monotonic() - t0) * 1000)
 
         return {
@@ -87,6 +94,8 @@ class RobotCompanion:
             "wave": action == "wave",
             "latency_ms": latency_ms,
             "provider": provider,
+            "cam_speaker_ok": cam_speaker_ok,
+            "cam_speaker_msg": cam_speaker_msg,
         }
 
     def _ask_ollama(self, cfg: AppConfig) -> Tuple[str, bool, str]:

@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any, Dict
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -13,6 +14,7 @@ from pydantic import BaseModel
 from .camera import VideoEngine
 from .camera_audio import CameraMicListener
 from .config import AppConfig, load_config, save_config
+from .discovery import discover_cameras
 from .ptz import PTZController
 from .robot import RobotCompanion
 
@@ -38,7 +40,22 @@ if cfg.ezviz_cloud_email.strip() and cfg.ezviz_cloud_password and cfg.ezviz_devi
     ptz.connect_cloud(cfg.ezviz_cloud_email, cfg.ezviz_cloud_password, cfg.ezviz_cloud_region, cfg.ezviz_device_serial)
 
 app = FastAPI(title="EZVIZ AI Robot Companion")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+
+class ConnectAutoReq(BaseModel):
+    ip: str
+    password: str = ""
+    username: str = "admin"
+    rtsp_port: int = 554
+    onvif_port: int = 8000
 
 
 class RobotTalkReq(BaseModel):
@@ -90,6 +107,29 @@ async def update_config(new_cfg: AppConfig) -> Dict[str, Any]:
         ptz_msg = f"{ptz_msg} | {cloud_msg}"
 
     return {"ok": True, "config": cfg.model_dump(), "ptz_status": ptz_msg}
+
+
+@app.get("/api/discover")
+async def api_discover() -> Dict[str, Any]:
+    cams = await asyncio.to_thread(discover_cameras)
+    return {"ok": True, "cameras": cams}
+
+
+@app.post("/api/connect_auto")
+async def api_connect_auto(req: ConnectAutoReq) -> Dict[str, Any]:
+    global cfg
+    cfg.source_mode = "rtsp"
+    cfg.camera_ip = req.ip.strip()
+    cfg.password = req.password
+    cfg.username = req.username or "admin"
+    cfg.rtsp_port = req.rtsp_port
+    cfg.onvif_port = req.onvif_port
+    cfg.camera_speaker_enabled = True
+    save_config(cfg)
+    engine.apply_config(cfg)
+    cam_mic.apply_config(cfg)
+    ok, ptz_msg = await asyncio.to_thread(ptz.connect, cfg.camera_ip, cfg.onvif_port, cfg.username, cfg.password)
+    return {"ok": ok, "ptz_message": ptz_msg, "ip": cfg.camera_ip}
 
 
 @app.post("/api/robot/talk")
