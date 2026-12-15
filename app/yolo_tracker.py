@@ -162,12 +162,7 @@ class YoloFollower:
         self.ptz.stop_motion()
 
     def _is_armed_now(self) -> bool:
-        if not self.alarm_armed:
-            return False
-        if not self.until_7am:
-            return True
-        hour = datetime.now().hour
-        return hour >= 18 or hour < 7
+        return bool(self.alarm_armed)
 
     def trigger_partez_alarm(self, reason: str, frame: Optional[np.ndarray] = None) -> None:
         now = time.monotonic()
@@ -180,10 +175,8 @@ class YoloFollower:
         def _sound():
             client = self.ptz._cloud_client
             serial = self.ptz._cloud_serial
-            phrase = reason.split("(")[0].strip() or "COME OUT! COME OUT!"
-            lang = "fr" if "PARTEZ" in phrase.upper() else "en"
             if client and serial:
-                speak_on_ezviz_camera(client, serial, phrase, lang=lang)
+                speak_on_ezviz_camera(client, serial, "COME OUT! COME OUT!", lang="en", fire_alarm=True)
                 try:
                     client.sound_alarm(serial)
                 except Exception:
@@ -358,8 +351,7 @@ class YoloFollower:
         is_close_any = any(p.is_close for p in boxes_out)
         if boxes_out and self._is_armed_now():
             who = locked.matched_name if (locked and locked.matched_name) else "Person"
-            phrase = "COME OUT! COME OUT!" if is_close_any else "PARTEZ! PARTEZ!"
-            self.trigger_partez_alarm(f"{phrase} ({who})", frame)
+            self.trigger_partez_alarm(f"FIRE ALARM: COME OUT! COME OUT! ({who})", frame)
 
         pan_cmd, tilt_cmd = 0.0, 0.0
         if locked is not None:

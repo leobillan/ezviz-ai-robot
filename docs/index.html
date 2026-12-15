@@ -65,7 +65,7 @@
       <span>🎯 EZVIZ WINDOW GUARD // GEMINI VISION</span>
       <span id="mode-badge" class="badge">IDLE</span>
       <span id="fps-badge" class="badge">0 FPS</span>
-      <span id="alarm-badge" class="badge">ARMED UNTIL 7:00 AM</span>
+      <span id="alarm-badge" class="badge ok">ARMED 24/7</span>
       <span id="ezviz-badge" class="badge">EZVIZ API: Not Logged In</span>
     </div>
     <div style="display:flex;gap:8px;align-items:center;">
@@ -150,12 +150,12 @@
           <button class="danger" onclick="testAlarm()">🔊 Test Scream</button>
         </div>
         <label style="display:flex;justify-content:space-between;font-size:13px;padding:4px 0;">
-          <span>Arm Scream &amp; Siren ("COME OUT!" / "PARTEZ!")</span>
+          <span>Super Fire Alarm ("COME OUT! COME OUT!")</span>
           <input id="chk-alarm" type="checkbox" checked onchange="pushAlarmSettings()" />
         </label>
         <label style="display:flex;justify-content:space-between;font-size:13px;padding:4px 0;">
-          <span>Schedule: Until 7:00 AM</span>
-          <input id="chk-7am" type="checkbox" checked onchange="pushAlarmSettings()" />
+          <span>Full Nudge Alerts (Browser Popup)</span>
+          <input id="chk-nudge" type="checkbox" checked onchange="if(this.checked && 'Notification' in window) Notification.requestPermission();" />
         </label>
         <label style="display:flex;justify-content:space-between;font-size:13px;padding:4px 0;">
           <span>Window Watch Zone Box</span>
@@ -213,7 +213,13 @@
     }
 
     function playLoudSirenAndScream(reason) {
-      // Camera speaker handles the actual audio output (via pyezvizapi open_talk); UI shows visual alert only.
+      if (document.getElementById("chk-nudge")?.checked && "Notification" in window && Notification.permission === "granted") {
+        const now = Date.now();
+        if (now - lastAlarmPlay > 5500) {
+          lastAlarmPlay = now;
+          new Notification("🚨 EZVIZ FIRE ALARM", { body: reason || "COME OUT! COME OUT!" });
+        }
+      }
     }
 
     function pushMainZoom(val) {
@@ -284,7 +290,7 @@
     function pushAlarmSettings() {
       api("/api/alarm/settings", "POST", {
         alarm_armed: document.getElementById("chk-alarm").checked,
-        until_7am: document.getElementById("chk-7am").checked,
+        until_7am: false,
         watch_zone_enabled: document.getElementById("chk-watchzone").checked,
         gemini_api_key: document.getElementById("gemini-key").value.trim(),
         window_desc: document.getElementById("window-desc").value.trim(),
@@ -332,7 +338,7 @@
           ab.className = "badge alarm";
           playLoudSirenAndScream(t.last_alarm_reason || "");
         } else {
-          ab.textContent = t.alarm_armed ? (t.until_7am ? "ARMED UNTIL 7:00 AM" : "ARMED") : "DISARMED";
+          ab.textContent = t.alarm_armed ? "ARMED 24/7" : "DISARMED";
           ab.className = `badge ${t.alarm_armed ? "ok" : ""}`;
         }
 
