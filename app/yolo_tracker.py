@@ -14,12 +14,12 @@ from typing import Any, Deque, Dict, List, Optional, Tuple
 import cv2
 import numpy as np
 
-from .cam_speaker import speak_on_ezviz_camera
+from .cam_speaker import CameraMicWorker, speak_on_ezviz_camera
 from .capture import AutoCapture
 from .config import AppConfig
 from .ptz import PTZController
 
-logger = logging.getLogger("ezviz.gemini_vision")
+logger = logging.getLogger("ezviz.robot_vision")
 
 
 @dataclass
@@ -48,55 +48,64 @@ class PersonBox:
     conf: float
     cx: float
     cy: float
-    location: str = "road"
-    is_close: bool = False
+    location: str = "room"
+    waving: bool = False
     matched_name: str = ""
 
 
 class YoloFollower:
-    """Pure Gemini Vision person detector (no YOLO, ignores cars) + Follow Photo + PTZ + Camera Speaker."""
+    """Friendly Gemini Vision AI Robot: explores around, detects people/waves, listens on camera mic, and speaks gently on camera speaker."""
 
     def __init__(self, cfg: AppConfig, ptz: PTZController) -> None:
         self.cfg = cfg
         self.ptz = ptz
         self._lock = threading.Lock()
         self.target_track_id: Optional[int] = None
-        self.target_name: str = "TARGET"
+        self.target_name: str = "Friend"
         self.auto_follow: bool = True
-        self.follow_speed: float = 0.9
-        self.deadzone: float = 0.05
-        self.digital_zoom: float = 3.6
+        self.follow_speed: float = 0.85
+        self.deadzone: float = 0.06
+        self.digital_zoom: float = 2.6
         self.main_zoom: float = 1.0
         self.zoom_cx: float = 0.5
         self.zoom_cy: float = 0.5
         self.zoom_scale: float = 1.0
         self.latest_follow_jpg: Optional[bytes] = None
         self.latest_follow_ts: float = 0.0
+        self._latest_frame: Optional[np.ndarray] = None
         self.capture = AutoCapture()
 
         self.detections: List[PersonBox] = []
         self._gemini_boxes: List[Dict[str, Any]] = []
         self._gemini_boxes_ts: float = 0.0
-        self.mode: str = "IDLE"
+        self.mode: str = "EXPLORING"
         self._last_ts: float = time.monotonic()
         self._fps: float = 0.0
 
         self.ref_targets: Dict[str, ReferenceTarget] = {}
         self.subjects: Dict[int, SubjectGallery] = {}
 
-        self.alarm_armed: bool = True
-        self.until_7am: bool = True
-        self.watch_zone_enabled: bool = False
-        self.watch_zone: List[float] = [0.10, 0.08, 0.90, 0.92]
-        self.alarm_active_ts: float = 0.0
-        self.last_alarm_reason: str = ""
-        self.ai_summary: str = "Waiting for Gemini scan..."
-        self.window_desc: str = "Glass windows looking across lawn and distant road"
-        self.gemini_speak_mode: str = "close"  # always | close | matched | off
+        # Robot personality & autonomous movement
+        self.roam_enabled: bool = True
+        self._last_roam_ts: float = 0.0
+        self._roam_idx: int = 0
+        self._last_wave_reply_ts: float = 0.0
+
+        self.ai_summary: str = "Looking around gently..."
+        self.last_heard: str = ""
+        self.last_reply: str = ""
+        self.window_desc: str = "Friendly robot camera looking around"
+        self.gemini_speak_mode: str = "always"
         self.gemini_api_key: str = cfg.gemini_api_key
         self._last_gemini_ts: float = 0.0
         self._gemini_busy: bool = False
         self.alerts: Deque[Dict[str, Any]] = deque(maxlen=25)
+
+        # Camera built-in mic listener (no PC mic needed)
+        self.cam_mic = CameraMicWorker(
+            lambda: (self.ptz._cloud_client, self.ptz._cloud_serial),
+            self.handle_camera_audio,
+        )
 
     def add_reference_photo(self, name: str, img_bytes: bytes) -> Tuple[bool, str]:
         arr = np.frombuffer(img_bytes, dtype=np.uint8)
@@ -106,7 +115,7 @@ class YoloFollower:
         thumb = cv2.resize(img, (160, 200))
         ok_t, t_buf = cv2.imencode(".jpg", thumb, [cv2.IMWRITE_JPEG_QUALITY, 85])
         ok_r, r_buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 85])
-        clean_name = (name or "TARGET").strip()[:24] or "TARGET"
+        clean_name = (name or "Friend").strip()[:24] or "Friend"
         with self._lock:
             self.ref_targets[clean_name] = ReferenceTarget(
                 name=clean_name,
@@ -114,7 +123,7 @@ class YoloFollower:
                 raw_jpg=r_buf.tobytes() if ok_r else img_bytes,
             )
             self.target_name = clean_name
-        return True, f"Loaded reference target '{clean_name}'"
+        return True, f"Loaded reference photo '{clean_name}'"
 
     def remove_reference(self, name: str) -> bool:
         with self._lock:
@@ -158,45 +167,68 @@ class YoloFollower:
 
     def unlock(self) -> None:
         self.target_track_id = None
-        self.mode = "IDLE"
+        self.mode = "EXPLORING"
         self.ptz.stop_motion()
 
-    def _is_armed_now(self) -> bool:
-        return bool(self.alarm_armed)
-
-    def trigger_partez_alarm(self, reason: str, frame: Optional[np.ndarray] = None) -> None:
-        now = time.monotonic()
-        if now - self.alarm_active_ts < 6.0:
-            return
-        self.alarm_active_ts = now
-        self.last_alarm_reason = reason
-        self.alerts.appendleft({"ts": datetime.now().strftime("%H:%M:%S"), "reason": reason})
-
-        def _sound():
-            client = self.ptz._cloud_client
-            serial = self.ptz._cloud_serial
-            if client and serial:
-                speak_on_ezviz_camera(client, serial, "COME OUT! COME OUT!", lang="en", fire_alarm=True)
-                try:
-                    client.sound_alarm(serial)
-                except Exception:
-                    pass
-
-        threading.Thread(target=_sound, daemon=True).start()
-
-    def _trigger_gemini_detect(self, frame: np.ndarray) -> None:
+    def handle_camera_audio(self, wav_bytes: bytes) -> Optional[str]:
+        """Handles speech heard from the camera's built-in mic using Gemini Vision+Audio."""
         key = (self.gemini_api_key or os.environ.get("GEMINI_API_KEY", "")).strip()
         if not key:
-            self.ai_summary = "Add Gemini API key to detect people"
+            return None
+        try:
+            from google import genai
+            from google.genai import types
+
+            client = genai.Client(api_key=key)
+            contents: List[Any] = [
+                "You are a gentle, friendly little AI camera robot. Listen to this audio from your built-in camera microphone. "
+                "If it is only background noise or silence, return JSON: {\"heard\":\"\",\"reply\":\"\",\"move\":\"none\"}. "
+                "Otherwise reply warmly and gently in 1 short sentence (e.g. if they say hello, greet them back nicely) "
+                "and choose a camera movement: wave, nod, curious, or look_left. "
+                "Return ONLY JSON: {\"heard\":\"what user said\",\"reply\":\"gentle short reply\",\"move\":\"wave|nod|curious|none\"}.",
+                types.Part.from_bytes(data=wav_bytes, mime_type="audio/wav"),
+            ]
+            with self._lock:
+                frm = self._latest_frame.copy() if self._latest_frame is not None else None
+            if frm is not None:
+                ok, buf = cv2.imencode(".jpg", frm, [cv2.IMWRITE_JPEG_QUALITY, 75])
+                if ok:
+                    contents.append(types.Part.from_bytes(data=buf.tobytes(), mime_type="image/jpeg"))
+
+            resp = client.models.generate_content(
+                model="gemini-3.5-flash-lite",
+                contents=contents,
+                config=types.GenerateContentConfig(response_mime_type="application/json", max_output_tokens=140, temperature=0.5),
+            )
+            data = json.loads((resp.text or "{}").strip())
+            heard = (data.get("heard") or "").strip()
+            reply = (data.get("reply") or "").strip()
+            move = (data.get("move") or "nod").strip().lower()
+            if not reply:
+                return None
+
+            self.last_heard = heard or "(camera mic)"
+            self.last_reply = reply
+            self.alerts.appendleft({"ts": datetime.now().strftime("%H:%M:%S"), "reason": f"Heard: {self.last_heard} -> {reply}"})
+            if move in ("wave", "nod", "curious", "look_left", "look_right"):
+                self.ptz.perform_gesture(move)
+            return reply
+        except Exception as exc:
+            logger.debug("Camera mic Gemini error: %s", exc)
+            return None
+
+    def _trigger_gemini_vision(self, frame: np.ndarray) -> None:
+        key = (self.gemini_api_key or os.environ.get("GEMINI_API_KEY", "")).strip()
+        if not key:
+            self.ai_summary = "Add Gemini API key so the robot can see & wave back"
             return
-        if self._gemini_busy or (time.monotonic() - self._last_gemini_ts < 1.3):
+        if self._gemini_busy or (time.monotonic() - self._last_gemini_ts < 1.5):
             return
 
         self._gemini_busy = True
         self._last_gemini_ts = time.monotonic()
         frame_copy = frame.copy()
         refs = list(self.ref_targets.values())
-        win_desc = self.window_desc
         speak_mode = self.gemini_speak_mode
 
         def _run():
@@ -205,17 +237,17 @@ class YoloFollower:
                 from google.genai import types
 
                 client = genai.Client(api_key=key)
-                ok, buf = cv2.imencode(".jpg", frame_copy, [cv2.IMWRITE_JPEG_QUALITY, 82])
+                ok, buf = cv2.imencode(".jpg", frame_copy, [cv2.IMWRITE_JPEG_QUALITY, 80])
                 if not ok:
                     return
 
                 prompt = (
-                    f"You are a security vision system ({win_desc}). "
-                    "Detect ONLY real human PEOPLE anywhere in the image (on the distant road, lawn, or near the window). "
-                    "NEVER detect cars, trucks, trees, or window stickers. "
+                    "You are a friendly, curious little AI robot camera. "
+                    "Detect ONLY real human PEOPLE anywhere in the view (never cars or objects). "
+                    "Also check if any person is WAVING their hand at you. "
                     "Return ONLY valid JSON: "
-                    '{"people":[{"name":"Person or matched reference name","box_2d":[ymin,xmin,ymax,xmax],"location":"road|yard|window","close":false,"matched":false}],'
-                    '"summary":"1 short sentence of what you see","say":"optional 3-5 word warning or empty string"}. '
+                    '{"people":[{"name":"Friend or matched name","box_2d":[ymin,xmin,ymax,xmax],"location":"near|yard|road","waving":false,"matched":false}],'
+                    '"summary":"1 friendly short sentence of what you see","say":"optional gentle greeting if someone is waving, else empty"}. '
                     "box_2d must be integers 0..1000."
                 )
                 contents: List[Any] = [prompt, types.Part.from_bytes(data=buf.tobytes(), mime_type="image/jpeg")]
@@ -226,14 +258,9 @@ class YoloFollower:
                 resp = client.models.generate_content(
                     model="gemini-3.5-flash-lite",
                     contents=contents,
-                    config=types.GenerateContentConfig(
-                        response_mime_type="application/json",
-                        max_output_tokens=280,
-                        temperature=0.1,
-                    ),
+                    config=types.GenerateContentConfig(response_mime_type="application/json", max_output_tokens=260, temperature=0.2),
                 )
-                raw_txt = (resp.text or "{}").strip()
-                data = json.loads(raw_txt)
+                data = json.loads((resp.text or "{}").strip())
                 people = data.get("people") or []
                 summary = (data.get("summary") or "").strip()
                 say_line = (data.get("say") or "").strip()
@@ -244,15 +271,15 @@ class YoloFollower:
                     if summary:
                         self.ai_summary = summary
 
-                has_close = any(bool(p.get("close")) for p in people)
-                has_match = any(bool(p.get("matched")) for p in people)
-                can_speak = (
-                    (speak_mode == "always" and len(people) > 0)
-                    or (speak_mode == "close" and has_close)
-                    or (speak_mode == "matched" and has_match)
-                )
-                if can_speak and say_line and self.ptz._cloud_client and self.ptz._cloud_serial:
-                    speak_on_ezviz_camera(self.ptz._cloud_client, self.ptz._cloud_serial, say_line, lang="en")
+                waving_now = any(bool(p.get("waving")) for p in people)
+                if waving_now and (time.monotonic() - self._last_wave_reply_ts > 8.0):
+                    self._last_wave_reply_ts = time.monotonic()
+                    self.ptz.perform_gesture("wave")
+                    greet = say_line or "Hello there! Nice to see you waving!"
+                    self.last_reply = greet
+                    self.alerts.appendleft({"ts": datetime.now().strftime("%H:%M:%S"), "reason": f"Saw wave -> {greet}"})
+                    if speak_mode != "off" and self.ptz._cloud_client and self.ptz._cloud_serial:
+                        speak_on_ezviz_camera(self.ptz._cloud_client, self.ptz._cloud_serial, greet, lang="en")
             except Exception as exc:
                 self.ai_summary = f"Gemini: {str(exc)[:70]}"
             finally:
@@ -278,11 +305,13 @@ class YoloFollower:
         self._last_ts = now
         self._fps = 0.85 * self._fps + 0.15 * (1.0 / dt) if self._fps > 0 else (1.0 / dt)
 
+        with self._lock:
+            self._latest_frame = frame.copy()
+
         h, w = frame.shape[:2]
-        self._trigger_gemini_detect(frame)
+        self._trigger_gemini_vision(frame)
 
         with self._lock:
-            # Keep Gemini detections fresh for 3.0s between API calls
             raw_people = list(self._gemini_boxes) if (now - self._gemini_boxes_ts <= 3.0) else []
 
         boxes_out: List[PersonBox] = []
@@ -297,10 +326,10 @@ class YoloFollower:
                 continue
 
             tid_int = idx + 1
-            pname = str(p.get("name") or f"Person #{tid_int}")
+            pname = str(p.get("name") or f"Friend #{tid_int}")
             matched_name = pname if p.get("matched") else ""
-            is_close = bool(p.get("close")) or ((y2 - y1) / max(1, h) >= 0.40)
-            loc = str(p.get("location") or "road")
+            waving = bool(p.get("waving"))
+            loc = str(p.get("location") or "room")
 
             crop = frame[y1:y2, x1:x2]
             if crop.size > 0:
@@ -326,7 +355,7 @@ class YoloFollower:
                     cx=((x1 + x2) * 0.5) / w,
                     cy=((y1 + y2) * 0.5) / h,
                     location=loc,
-                    is_close=is_close,
+                    waving=waving,
                     matched_name=matched_name,
                 )
             )
@@ -348,35 +377,37 @@ class YoloFollower:
             locked = max(boxes_out, key=lambda p: (p.x2 - p.x1) * (p.y2 - p.y1))
             self.target_track_id = locked.track_id
 
-        is_close_any = any(p.is_close for p in boxes_out)
-        if boxes_out and self._is_armed_now():
-            who = locked.matched_name if (locked and locked.matched_name) else "Person"
-            self.trigger_partez_alarm(f"FIRE ALARM: COME OUT! COME OUT! ({who})", frame)
-
         pan_cmd, tilt_cmd = 0.0, 0.0
         if locked is not None:
-            self.mode = "FOLLOWING"
-            target_zoom = 4.5 if ((locked.y2 - locked.y1) / max(1, h) < 0.14) else self.digital_zoom
+            self.mode = "WAVING" if locked.waving else "FOLLOWING"
+            target_zoom = 3.6 if ((locked.y2 - locked.y1) / max(1, h) < 0.14) else self.digital_zoom
             self.zoom_cx += (locked.cx - self.zoom_cx) * 0.35
             self.zoom_cy += (locked.cy - self.zoom_cy) * 0.35
             self.zoom_scale += (target_zoom - self.zoom_scale) * 0.25
             err_x = locked.cx - 0.5
             err_y = 0.5 - locked.cy
             if abs(err_x) > self.deadzone:
-                pan_cmd = math.copysign(min(self.follow_speed, abs(err_x) * 2.2), err_x)
+                pan_cmd = math.copysign(min(self.follow_speed, abs(err_x) * 2.0), err_x)
             if abs(err_y) > self.deadzone:
-                tilt_cmd = math.copysign(min(self.follow_speed, abs(err_y) * 2.0), err_y)
+                tilt_cmd = math.copysign(min(self.follow_speed, abs(err_y) * 1.8), err_y)
             self.ptz.set_velocity(pan_cmd, tilt_cmd, 0.0)
         else:
-            self.mode = "SCANNING"
+            self.mode = "EXPLORING" if self.roam_enabled else "IDLE"
             self.zoom_cx += (0.5 - self.zoom_cx) * 0.12
             self.zoom_cy += (0.5 - self.zoom_cy) * 0.12
             self.zoom_scale += (1.0 - self.zoom_scale) * 0.15
             self.ptz.set_velocity(0.0, 0.0, 0.0)
+            # Autonomous robot looking all around
+            if self.roam_enabled and (now - self._last_roam_ts >= 4.5):
+                self._last_roam_ts = now
+                roam_moves = ["look_left", "curious", "look_right", "nod"]
+                mv = roam_moves[self._roam_idx % len(roam_moves)]
+                self._roam_idx += 1
+                self.ptz.perform_gesture(mv)
 
         zoom_frame = self._build_zoom_frame(frame)
         if boxes_out:
-            snapped = self.capture.snap_photos(frame, zoom_frame, self.target_name, cooldown=1.2 if is_close_any else 2.5)
+            snapped = self.capture.snap_photos(frame, zoom_frame, self.target_name, cooldown=2.5)
             if snapped:
                 ok_f, buf_f = cv2.imencode(".jpg", zoom_frame, [cv2.IMWRITE_JPEG_QUALITY, 90])
                 if ok_f:
@@ -395,16 +426,15 @@ class YoloFollower:
 
         for p in boxes_out:
             is_target = locked is not None and p.track_id == locked.track_id
-            color = (0, 45, 255) if is_target else (0, 220, 120)
+            color = (56, 189, 248) if p.waving else ((0, 220, 120) if is_target else (140, 180, 220))
             cv2.rectangle(hud, (p.x1, p.y1), (p.x2, p.y2), color, 3 if is_target else 2)
-            label = f"MATCH: {p.matched_name}" if p.matched_name else f"GEMINI: {p.location.upper()} #{p.track_id}"
+            label = f"WAVING! {p.matched_name or 'Friend'}" if p.waving else (p.matched_name or f"Friend #{p.track_id}")
             cv2.rectangle(hud, (p.x1, max(0, p.y1 - 26)), (p.x1 + len(label) * 9 + 12, p.y1), color, -1)
-            cv2.putText(hud, label, (p.x1 + 6, max(18, p.y1 - 7)), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 2)
+            cv2.putText(hud, label, (p.x1 + 6, max(18, p.y1 - 7)), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (10, 15, 25), 2)
 
-        alarm_banner = " | ALARM: COME OUT!" if (now - self.alarm_active_ts < 4.0) else ""
-        status_txt = f"GEMINI VISION {self.mode} | {len(boxes_out)} people | PTZ({pan_cmd:+.2f},{tilt_cmd:+.2f}){alarm_banner}"
+        status_txt = f"AI ROBOT: {self.mode} | PTZ({pan_cmd:+.2f},{tilt_cmd:+.2f})"
         cv2.rectangle(hud, (10, 10), (min(w - 10, 18 + len(status_txt) * 10), 42), (12, 16, 24), -1)
-        cv2.putText(hud, status_txt, (16, 33), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 60, 255) if alarm_banner else (56, 189, 248), 2)
+        cv2.putText(hud, status_txt, (16, 33), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (56, 189, 248), 2)
 
         with self._lock:
             subj_list = [
@@ -422,14 +452,13 @@ class YoloFollower:
             "fps": round(self._fps, 1),
             "target_name": self.target_name,
             "target_track_id": self.target_track_id,
-            "alarm_triggered": (now - self.alarm_active_ts < 4.0),
-            "last_alarm_reason": self.last_alarm_reason,
-            "is_close": is_close_any,
+            "roam_enabled": self.roam_enabled,
+            "cam_mic_enabled": self.cam_mic.enabled,
+            "last_heard": self.last_heard,
+            "last_reply": self.last_reply,
             "zoom": round(self.zoom_scale, 2),
             "main_zoom": round(self.main_zoom, 2),
             "follow_photo_ts": round(self.latest_follow_ts, 2),
-            "alarm_armed": self._is_armed_now(),
-            "until_7am": self.until_7am,
             "ai_summary": self.ai_summary,
             "alerts": list(self.alerts)[:8],
             "subjects": subj_list,
@@ -439,6 +468,7 @@ class YoloFollower:
                     "track_id": p.track_id,
                     "conf": p.conf,
                     "matched_name": p.matched_name,
+                    "waving": p.waving,
                     "locked": locked is not None and p.track_id == locked.track_id,
                 }
                 for p in boxes_out

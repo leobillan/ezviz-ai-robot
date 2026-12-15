@@ -71,11 +71,9 @@ class TargetSettingsReq(BaseModel):
 
 
 class AlarmSettingsReq(BaseModel):
-    alarm_armed: Optional[bool] = None
-    until_7am: Optional[bool] = None
-    watch_zone_enabled: Optional[bool] = None
+    roam_enabled: Optional[bool] = None
+    cam_mic_enabled: Optional[bool] = None
     gemini_api_key: Optional[str] = None
-    window_desc: Optional[str] = None
     gemini_speak_mode: Optional[str] = None
 
 
@@ -226,27 +224,26 @@ async def get_subject_frame(track_id: int, idx: int) -> Response:
 @app.post("/api/alarm/settings")
 async def alarm_settings(req: AlarmSettingsReq) -> Dict[str, Any]:
     global cfg
-    if req.alarm_armed is not None:
-        yolo.alarm_armed = req.alarm_armed
-    if req.until_7am is not None:
-        yolo.until_7am = req.until_7am
-    if req.watch_zone_enabled is not None:
-        yolo.watch_zone_enabled = req.watch_zone_enabled
+    if req.roam_enabled is not None:
+        yolo.roam_enabled = req.roam_enabled
+    if req.cam_mic_enabled is not None:
+        yolo.cam_mic.enabled = req.cam_mic_enabled
     if req.gemini_api_key is not None:
         yolo.gemini_api_key = req.gemini_api_key.strip()
         cfg.gemini_api_key = yolo.gemini_api_key
         save_config(cfg)
-    if req.window_desc is not None:
-        yolo.window_desc = req.window_desc.strip() or "Glass windows in the center"
     if req.gemini_speak_mode is not None:
         yolo.gemini_speak_mode = req.gemini_speak_mode
     return {"ok": True}
 
 
-@app.post("/api/alarm/test")
-async def alarm_test() -> Dict[str, Any]:
-    yolo.alarm_active_ts = 0.0
-    yolo.trigger_partez_alarm("MANUAL TEST: PARTEZ! PARTEZ!")
+@app.post("/api/robot/greet")
+async def robot_greet() -> Dict[str, Any]:
+    from .cam_speaker import speak_on_ezviz_camera
+
+    ptz.perform_gesture("wave")
+    if ptz._cloud_client and ptz._cloud_serial:
+        await asyncio.to_thread(speak_on_ezviz_camera, ptz._cloud_client, ptz._cloud_serial, "Hello! Nice to see you!")
     return {"ok": True}
 
 
@@ -317,6 +314,7 @@ async def ws_telemetry(ws: WebSocket) -> None:
 
 @app.on_event("shutdown")
 def on_shutdown() -> None:
+    yolo.cam_mic.shutdown()
     yolo.capture.stop()
     engine.shutdown()
     ptz.shutdown()

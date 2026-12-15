@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>EZVIZ Window Guard // Gemini Vision</title>
+  <title>EZVIZ AI Robot // Gemini Vision &amp; Camera Mic</title>
   <style>
     :root {
       --bg: #080b12; --panel: #111723; --panel-2: #172030;
@@ -62,10 +62,10 @@
 <body>
   <header class="topbar">
     <div class="brand">
-      <span>🎯 EZVIZ WINDOW GUARD // GEMINI VISION</span>
-      <span id="mode-badge" class="badge">IDLE</span>
+      <span>🤖 EZVIZ AI ROBOT // GEMINI VISION</span>
+      <span id="mode-badge" class="badge">EXPLORING</span>
       <span id="fps-badge" class="badge">0 FPS</span>
-      <span id="alarm-badge" class="badge ok">ARMED 24/7</span>
+      <span id="alarm-badge" class="badge ok">CAMERA MIC: ON</span>
       <span id="ezviz-badge" class="badge">EZVIZ API: Not Logged In</span>
     </div>
     <div style="display:flex;gap:8px;align-items:center;">
@@ -146,35 +146,27 @@
 
       <div class="card">
         <div class="card-h">
-          <span>3. Window Alarm &amp; Gemini AI</span>
-          <button class="danger" onclick="testAlarm()">🔊 Test Scream</button>
+          <span>3. AI Robot Brain &amp; Camera Mic (No PC Mic)</span>
+          <button class="primary" onclick="greetRobot()">👋 Gentle Hello</button>
         </div>
         <label style="display:flex;justify-content:space-between;font-size:13px;padding:4px 0;">
-          <span>Super Fire Alarm ("COME OUT! COME OUT!")</span>
-          <input id="chk-alarm" type="checkbox" checked onchange="pushAlarmSettings()" />
+          <span>Move All Around (Explore Like a Robot)</span>
+          <input id="chk-roam" type="checkbox" checked onchange="pushAlarmSettings()" />
         </label>
         <label style="display:flex;justify-content:space-between;font-size:13px;padding:4px 0;">
-          <span>Full Nudge Alerts (Browser Popup)</span>
-          <input id="chk-nudge" type="checkbox" checked onchange="if(this.checked && 'Notification' in window) Notification.requestPermission();" />
-        </label>
-        <label style="display:flex;justify-content:space-between;font-size:13px;padding:4px 0;">
-          <span>Window Watch Zone Box</span>
-          <input id="chk-watchzone" type="checkbox" onchange="pushAlarmSettings()" />
+          <span>Listen on Camera Built-in Mic (Say Hello!)</span>
+          <input id="chk-cammic" type="checkbox" checked onchange="pushAlarmSettings()" />
         </label>
         <div class="row" style="margin-top:6px;">
           <input id="gemini-key" type="password" placeholder="Gemini API Key" style="flex:1;" />
           <select id="gemini-speak-mode">
-            <option value="close">Speak when close</option>
-            <option value="always">Speak always</option>
-            <option value="matched">Speak on photo match</option>
-            <option value="off">Gemini silent</option>
+            <option value="always">Respond gently on camera</option>
+            <option value="off">Silent</option>
           </select>
-        </div>
-        <div class="row" style="margin-top:4px;">
-          <input id="window-desc" type="text" value="Glass windows in the center of the view" placeholder="Where the windows are..." style="flex:1;" />
           <button onclick="pushAlarmSettings()">Save AI</button>
         </div>
-        <div id="ai-summary" style="font-size:12px;color:var(--accent);min-height:22px;padding:6px;background:#0a0d14;border-radius:6px;border:1px solid var(--border);">What Gemini sees will appear here...</div>
+        <div id="ai-summary" style="font-size:12px;color:var(--accent);min-height:22px;padding:6px;background:#0a0d14;border-radius:6px;border:1px solid var(--border);margin-bottom:6px;">What Gemini sees will appear here...</div>
+        <div id="robot-voice-log" style="font-size:12px;color:var(--ok);min-height:20px;"></div>
         <div class="dpad">
           <div></div><button onclick="nudge(0, 0.8)">▲</button><div></div>
           <button onclick="nudge(-0.8, 0)">◀</button><button onclick="ptzHome()">⌂</button><button onclick="nudge(0.8, 0)">▶</button>
@@ -289,15 +281,13 @@
     function pushTargetSettings() { api("/api/target/settings", "POST", { target_name: document.getElementById("target-name").value }); }
     function pushAlarmSettings() {
       api("/api/alarm/settings", "POST", {
-        alarm_armed: document.getElementById("chk-alarm").checked,
-        until_7am: false,
-        watch_zone_enabled: document.getElementById("chk-watchzone").checked,
+        roam_enabled: document.getElementById("chk-roam").checked,
+        cam_mic_enabled: document.getElementById("chk-cammic").checked,
         gemini_api_key: document.getElementById("gemini-key").value.trim(),
-        window_desc: document.getElementById("window-desc").value.trim(),
         gemini_speak_mode: document.getElementById("gemini-speak-mode").value
       });
     }
-    function testAlarm() { api("/api/alarm/test", "POST", {}); }
+    function greetRobot() { api("/api/robot/greet", "POST", {}); }
     function unlockTarget() { api("/api/target/unlock", "POST", {}); }
     function nudge(pan, tilt) { api("/api/ptz/nudge", "POST", { pan, tilt, duration: 0.35 }); }
     function ptzHome() { api("/api/ptz/home", "POST", {}); }
@@ -333,13 +323,10 @@
         eb.className = `badge ${t.ezviz_cloud_connected ? "ok" : ""}`;
 
         const ab = document.getElementById("alarm-badge");
-        if (t.alarm_triggered) {
-          ab.textContent = t.last_alarm_reason || "ALARM!";
-          ab.className = "badge alarm";
-          playLoudSirenAndScream(t.last_alarm_reason || "");
-        } else {
-          ab.textContent = t.alarm_armed ? "ARMED 24/7" : "DISARMED";
-          ab.className = `badge ${t.alarm_armed ? "ok" : ""}`;
+        ab.textContent = t.cam_mic_enabled ? "CAMERA MIC: ON" : "CAMERA MIC: OFF";
+        ab.className = `badge ${t.cam_mic_enabled ? "ok" : ""}`;
+        if (t.last_reply) {
+          document.getElementById("robot-voice-log").textContent = `Heard: "${t.last_heard || '...'}" → Camera said: "${t.last_reply}"`;
         }
 
         if (t.ai_summary) document.getElementById("ai-summary").textContent = `Gemini sees: ${t.ai_summary}`;
