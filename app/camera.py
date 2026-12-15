@@ -212,20 +212,36 @@ class VideoEngine:
             with client.open_stream(serial) as stream:
                 dep = None
                 proc = None
+                latest_lock = threading.Lock()
+                latest_box: Dict[str, Optional[np.ndarray]] = {"frame": None}
+                stream_alive = threading.Event()
+                stream_alive.set()
 
                 def _reader(p: subprocess.Popen) -> None:
-                    while not self._stop_flag.is_set() and not self._restart_flag.is_set() and self.cfg.source_mode == "ezviz_cloud":
+                    while stream_alive.is_set() and not self._stop_flag.is_set() and not self._restart_flag.is_set():
                         raw = p.stdout.read(frame_bytes)
                         if len(raw) != frame_bytes:
                             break
-                        frm = np.frombuffer(raw, dtype=np.uint8).reshape((h_out, w_out, 3))
+                        frm = np.frombuffer(raw, dtype=np.uint8).reshape((h_out, w_out, 3)).copy()
+                        with latest_lock:
+                            latest_box["frame"] = frm
+                    stream_alive.clear()
+
+                def _yolo_worker() -> None:
+                    while stream_alive.is_set() and not self._stop_flag.is_set() and not self._restart_flag.is_set():
+                        with latest_lock:
+                            frm = latest_box["frame"]
+                            latest_box["frame"] = None
+                        if frm is None:
+                            time.sleep(0.01)
+                            continue
                         now = time.monotonic()
                         dt = max(0.001, now - self._last_ts)
                         self._last_ts = now
                         self._fps = 0.85 * self._fps + 0.15 * (1.0 / dt) if self._fps > 0 else (1.0 / dt)
                         hud, zm, tel = self.yolo.process_frame(frm)
-                        ok, buf = cv2.imencode(".jpg", hud, [cv2.IMWRITE_JPEG_QUALITY, 88])
-                        ok_z, buf_z = cv2.imencode(".jpg", zm, [cv2.IMWRITE_JPEG_QUALITY, 88])
+                        ok, buf = cv2.imencode(".jpg", hud, [cv2.IMWRITE_JPEG_QUALITY, 86])
+                        ok_z, buf_z = cv2.imencode(".jpg", zm, [cv2.IMWRITE_JPEG_QUALITY, 86])
                         with self._lock:
                             if ok:
                                 self._main_jpg = buf.tobytes()
@@ -254,11 +270,13 @@ class VideoEngine:
                         )
                         reader_thread = threading.Thread(target=_reader, args=(proc,), daemon=True)
                         reader_thread.start()
+                        threading.Thread(target=_yolo_worker, daemon=True).start()
                     for nal in dep.push(r):
                         if proc and proc.stdin:
                             proc.stdin.write(b"\x00\x00\x00\x01" + nal)
                             proc.stdin.flush()
 
+                stream_alive.clear()
                 if proc:
                     try:
                         proc.kill()

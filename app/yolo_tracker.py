@@ -127,9 +127,11 @@ class YoloFollower:
 
     def _ensure_model(self):
         if self._model is None:
+            import torch
             from ultralytics import YOLO
 
-            logger.info("Loading YOLOv8n...")
+            self._device = "mps" if torch.backends.mps.is_available() else "cpu"
+            logger.info("Loading YOLOv8n on %s...", self._device)
             self._model = YOLO("yolov8n.pt")
         return self._model
 
@@ -331,7 +333,7 @@ class YoloFollower:
 
         h, w = frame.shape[:2]
         model = self._ensure_model()
-        res = model.track(frame, persist=True, tracker="bytetrack.yaml", classes=[0], conf=0.30, imgsz=960, verbose=False)
+        res = model.track(frame, persist=True, tracker="bytetrack.yaml", classes=[0], conf=0.30, imgsz=640, device=self._device, verbose=False)
 
         raw_dets: List[Tuple[int, int, int, int, float, int]] = []
         if res and res[0].boxes is not None and len(res[0].boxes) > 0:
@@ -347,7 +349,7 @@ class YoloFollower:
             rx2, ry2 = int(w * 0.88), int(h * 0.63)
             road_crop = frame[ry1:ry2, rx1:rx2]
             if road_crop.size > 0:
-                r_res = model.predict(road_crop, classes=[0], conf=0.22, imgsz=960, verbose=False)
+                r_res = model.predict(road_crop, classes=[0], conf=0.24, imgsz=640, device=self._device, verbose=False)
                 if r_res and r_res[0].boxes is not None and len(r_res[0].boxes) > 0:
                     for idx, (b, c) in enumerate(zip(r_res[0].boxes.xyxy.cpu().numpy(), r_res[0].boxes.conf.cpu().numpy())):
                         gx1, gy1 = rx1 + int(b[0]), ry1 + int(b[1])
