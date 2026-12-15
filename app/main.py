@@ -237,6 +237,16 @@ async def alarm_settings(req: AlarmSettingsReq) -> Dict[str, Any]:
     return {"ok": True}
 
 
+class RobotAskReq(BaseModel):
+    text: str
+
+
+@app.post("/api/robot/ask")
+async def robot_ask(req: RobotAskReq) -> Dict[str, Any]:
+    reply = await asyncio.to_thread(yolo.ask_robot_text, req.text)
+    return {"ok": True, "reply": reply}
+
+
 @app.post("/api/robot/greet")
 async def robot_greet() -> Dict[str, Any]:
     from .cam_speaker import speak_on_ezviz_camera

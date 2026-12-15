@@ -90,6 +90,8 @@ class YoloFollower:
         self._last_roam_ts: float = 0.0
         self._roam_idx: int = 0
         self._last_wave_reply_ts: float = 0.0
+        self._last_person_greet_ts: float = 0.0
+        self._had_person: bool = False
 
         self.ai_summary: str = "Looking around gently..."
         self.last_heard: str = ""
@@ -170,8 +172,49 @@ class YoloFollower:
         self.mode = "EXPLORING"
         self.ptz.stop_motion()
 
+    def ask_robot_text(self, user_text: str) -> str:
+        """Handles a typed or spoken conversation turn with live vision + Google Search grounding."""
+        key = (self.gemini_api_key or os.environ.get("GEMINI_API_KEY", "")).strip()
+        if not key:
+            return "Please add your Gemini API key first."
+        try:
+            from google import genai
+            from google.genai import types
+
+            client = genai.Client(api_key=key)
+            contents: List[Any] = [
+                "You are a friendly, curious AI camera robot. You can see through your camera AND search the web. "
+                "Answer in 1-2 natural, gentle spoken sentences. If asked what you see, describe the window/room/people clearly. "
+                f"User asks: {user_text}"
+            ]
+            with self._lock:
+                frm = self._latest_frame.copy() if self._latest_frame is not None else None
+            if frm is not None:
+                ok, buf = cv2.imencode(".jpg", frm, [cv2.IMWRITE_JPEG_QUALITY, 75])
+                if ok:
+                    contents.append(types.Part.from_bytes(data=buf.tobytes(), mime_type="image/jpeg"))
+
+            resp = client.models.generate_content(
+                model="gemini-3.5-flash-lite",
+                contents=contents,
+                config=types.GenerateContentConfig(
+                    tools=[types.Tool(google_search=types.GoogleSearch())],
+                    max_output_tokens=160,
+                    temperature=0.5,
+                ),
+            )
+            reply = (resp.text or "").strip() or "I am looking right now!"
+            self.last_heard = user_text
+            self.last_reply = reply
+            self.ptz.perform_gesture("nod")
+            if self.ptz._cloud_client and self.ptz._cloud_serial:
+                speak_on_ezviz_camera(self.ptz._cloud_client, self.ptz._cloud_serial, reply, lang="en")
+            return reply
+        except Exception as exc:
+            return f"Error: {str(exc)[:80]}"
+
     def handle_camera_audio(self, wav_bytes: bytes) -> Optional[str]:
-        """Handles speech heard from the camera's built-in mic using Gemini Vision+Audio."""
+        """Handles speech heard from the camera's built-in mic using Gemini Vision + Web Search."""
         key = (self.gemini_api_key or os.environ.get("GEMINI_API_KEY", "")).strip()
         if not key:
             return None
@@ -181,11 +224,11 @@ class YoloFollower:
 
             client = genai.Client(api_key=key)
             contents: List[Any] = [
-                "You are a gentle, friendly little AI camera robot. Listen to this audio from your built-in camera microphone. "
-                "If it is only background noise or silence, return JSON: {\"heard\":\"\",\"reply\":\"\",\"move\":\"none\"}. "
-                "Otherwise reply warmly and gently in 1 short sentence (e.g. if they say hello, greet them back nicely) "
-                "and choose a camera movement: wave, nod, curious, or look_left. "
-                "Return ONLY JSON: {\"heard\":\"what user said\",\"reply\":\"gentle short reply\",\"move\":\"wave|nod|curious|none\"}.",
+                "You are a gentle, friendly AI camera robot with live vision and Google Search. "
+                "Listen to this audio from your built-in camera microphone. "
+                "If it is only background noise or silence, reply with exactly: [SILENCE]. "
+                "Otherwise answer warmly in 1-2 short spoken sentences (e.g. describe what you see in the window/room, answer 'Is my light on?', or answer general questions). "
+                "If they say look or ask about something, you may include [LOOK] at the end.",
                 types.Part.from_bytes(data=wav_bytes, mime_type="audio/wav"),
             ]
             with self._lock:
@@ -198,20 +241,22 @@ class YoloFollower:
             resp = client.models.generate_content(
                 model="gemini-3.5-flash-lite",
                 contents=contents,
-                config=types.GenerateContentConfig(response_mime_type="application/json", max_output_tokens=140, temperature=0.5),
+                config=types.GenerateContentConfig(
+                    tools=[types.Tool(google_search=types.GoogleSearch())],
+                    max_output_tokens=150,
+                    temperature=0.5,
+                ),
             )
-            data = json.loads((resp.text or "{}").strip())
-            heard = (data.get("heard") or "").strip()
-            reply = (data.get("reply") or "").strip()
-            move = (data.get("move") or "nod").strip().lower()
-            if not reply:
+            reply = (resp.text or "").strip()
+            if not reply or "[SILENCE]" in reply.upper():
                 return None
 
-            self.last_heard = heard or "(camera mic)"
+            move = "curious" if "[LOOK]" in reply.upper() else "nod"
+            reply = reply.replace("[LOOK]", "").replace("[look]", "").strip()
+            self.last_heard = "(camera mic)"
             self.last_reply = reply
-            self.alerts.appendleft({"ts": datetime.now().strftime("%H:%M:%S"), "reason": f"Heard: {self.last_heard} -> {reply}"})
-            if move in ("wave", "nod", "curious", "look_left", "look_right"):
-                self.ptz.perform_gesture(move)
+            self.alerts.appendleft({"ts": datetime.now().strftime("%H:%M:%S"), "reason": f"Mic -> {reply}"})
+            self.ptz.perform_gesture(move)
             return reply
         except Exception as exc:
             logger.debug("Camera mic Gemini error: %s", exc)
@@ -222,7 +267,7 @@ class YoloFollower:
         if not key:
             self.ai_summary = "Add Gemini API key so the robot can see & wave back"
             return
-        if self._gemini_busy or (time.monotonic() - self._last_gemini_ts < 1.5):
+        if self._gemini_busy or (time.monotonic() - self._last_gemini_ts < 4.5):
             return
 
         self._gemini_busy = True
@@ -272,7 +317,16 @@ class YoloFollower:
                         self.ai_summary = summary
 
                 waving_now = any(bool(p.get("waving")) for p in people)
-                if waving_now and (time.monotonic() - self._last_wave_reply_ts > 8.0):
+                has_person = len(people) > 0
+                if has_person and (not self._had_person) and (time.monotonic() - self._last_person_greet_ts > 18.0):
+                    self._last_person_greet_ts = time.monotonic()
+                    self.ptz.perform_gesture("nod")
+                    greet = "Hello, how are you?"
+                    self.last_reply = greet
+                    self.alerts.appendleft({"ts": datetime.now().strftime("%H:%M:%S"), "reason": f"Found person -> {greet}"})
+                    if speak_mode != "off" and self.ptz._cloud_client and self.ptz._cloud_serial:
+                        speak_on_ezviz_camera(self.ptz._cloud_client, self.ptz._cloud_serial, greet, lang="en")
+                elif waving_now and (time.monotonic() - self._last_wave_reply_ts > 10.0):
                     self._last_wave_reply_ts = time.monotonic()
                     self.ptz.perform_gesture("wave")
                     greet = say_line or "Hello there! Nice to see you waving!"
@@ -280,7 +334,10 @@ class YoloFollower:
                     self.alerts.appendleft({"ts": datetime.now().strftime("%H:%M:%S"), "reason": f"Saw wave -> {greet}"})
                     if speak_mode != "off" and self.ptz._cloud_client and self.ptz._cloud_serial:
                         speak_on_ezviz_camera(self.ptz._cloud_client, self.ptz._cloud_serial, greet, lang="en")
+                self._had_person = has_person
             except Exception as exc:
+                if "429" in str(exc):
+                    self._last_gemini_ts = time.monotonic() + 10.0
                 self.ai_summary = f"Gemini: {str(exc)[:70]}"
             finally:
                 self._gemini_busy = False

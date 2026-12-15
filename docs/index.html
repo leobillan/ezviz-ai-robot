@@ -166,7 +166,11 @@
           <button onclick="pushAlarmSettings()">Save AI</button>
         </div>
         <div id="ai-summary" style="font-size:12px;color:var(--accent);min-height:22px;padding:6px;background:#0a0d14;border-radius:6px;border:1px solid var(--border);margin-bottom:6px;">What Gemini sees will appear here...</div>
-        <div id="robot-voice-log" style="font-size:12px;color:var(--ok);min-height:20px;"></div>
+        <div id="robot-voice-log" style="font-size:12px;color:var(--ok);min-height:20px;margin-bottom:6px;"></div>
+        <div class="row" style="margin-bottom:6px;">
+          <input id="ask-input" type="text" placeholder="Ask (e.g. Is my light on? / What's the weather?)" style="flex:1;" onkeydown="if(event.key==='Enter')askRobot()" />
+          <button class="primary" onclick="askRobot()">Ask AI</button>
+        </div>
         <div class="dpad">
           <div></div><button onclick="nudge(0, 0.8)">▲</button><div></div>
           <button onclick="nudge(-0.8, 0)">◀</button><button onclick="ptzHome()">⌂</button><button onclick="nudge(0.8, 0)">▶</button>
@@ -288,6 +292,15 @@
       });
     }
     function greetRobot() { api("/api/robot/greet", "POST", {}); }
+    async function askRobot() {
+      const inp = document.getElementById("ask-input");
+      const text = inp.value.trim();
+      if (!text) return;
+      inp.value = "";
+      document.getElementById("robot-voice-log").textContent = `You: "${text}" (thinking...)`;
+      const res = await api("/api/robot/ask", "POST", { text });
+      document.getElementById("robot-voice-log").textContent = `You: "${text}" → Robot: "${res.reply}"`;
+    }
     function unlockTarget() { api("/api/target/unlock", "POST", {}); }
     function nudge(pan, tilt) { api("/api/ptz/nudge", "POST", { pan, tilt, duration: 0.35 }); }
     function ptzHome() { api("/api/ptz/home", "POST", {}); }
