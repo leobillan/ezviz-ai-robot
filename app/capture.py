@@ -29,7 +29,7 @@ class AutoCapture:
         self.out_dir = out_dir
         self.out_dir.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
-        self._ring: Deque[Tuple[float, np.ndarray]] = deque(maxlen=75)
+        self._ring: Deque[Tuple[float, np.ndarray]] = deque(maxlen=120)
         self._last_photo_ts: float = 0.0
         self._recording: bool = False
         self._proc: Optional[subprocess.Popen] = None
@@ -46,7 +46,7 @@ class AutoCapture:
                 self._last_active_ts = now
             if self._recording:
                 self._write_frame(frame)
-                if not active and (now - self._last_active_ts >= 3.5):
+                if not active and (now - self._last_active_ts >= 10.0):
                     self._stop_locked()
 
     def snap_photos(self, full_frame: np.ndarray, zoom_frame: np.ndarray, name: str, cooldown: float = 3.0) -> Optional[Dict[str, str]]:
