@@ -63,7 +63,43 @@ class YoloFollower:
         self.mood = "happy"
 
     def _ask_ollama_fallback(self, prompt_text: str) -> str:
+        import base64
         import requests
+
+        with self._lock:
+            frm = self._latest_frame.copy() if self._latest_frame is not None else None
+
+        images = []
+        if frm is not None:
+            ok, buf = cv2.imencode(".jpg", cv2.resize(frm, (640, 360)), [cv2.IMWRITE_JPEG_QUALITY, 75])
+            if ok:
+                images.append(base64.b64encode(buf.tobytes()).decode("ascii"))
+
+        try:
+            if images:
+                r = requests.post(
+                    "http://127.0.0.1:11434/api/generate",
+                    json={
+                        "model": "moondream",
+                        "prompt": (
+                            "You are EMO, a cute little AI camera robot. Look at this image from your camera and answer the user directly in 1-2 short, warm sentences. "
+                            "Do NOT say beep boop or use asterisks.\n"
+                            f"User: {prompt_text}\nEMO:"
+                        ),
+                        "images": images,
+                        "stream": False,
+                        "keep_alive": "30m",
+                        "options": {"num_predict": 65, "temperature": 0.4},
+                    },
+                    timeout=10,
+                )
+                r.raise_for_status()
+                ans = (r.json().get("response") or "").strip()
+                if ans:
+                    self.ai_summary = ans
+                    return ans
+        except Exception as exc:
+            logger.debug("Moondream fallback error: %s", exc)
 
         try:
             r = requests.post(
