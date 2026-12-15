@@ -36,6 +36,8 @@ class YoloFollower:
         self._last_roam_ts: float = 0.0
         self._roam_idx: int = 0
         self._last_person_greet_ts: float = 0.0
+        self._last_motion_react_ts: float = 0.0
+        self._prev_gray: Optional[np.ndarray] = None
         self._had_person: bool = False
 
         self.ai_summary: str = "Looking around happily..."
@@ -224,6 +226,21 @@ class YoloFollower:
 
         with self._lock:
             self._latest_frame = frame.copy()
+
+        # Instant local motion reaction (0 API calls) -> eyes perk up & wave/greet when you move
+        small = cv2.resize(frame, (320, 180))
+        gray = cv2.GaussianBlur(cv2.cvtColor(small, cv2.COLOR_BGR2GRAY), (15, 15), 0)
+        if self._prev_gray is not None and (now - self._last_motion_react_ts > 9.0):
+            diff = cv2.absdiff(self._prev_gray, gray)
+            _, thresh = cv2.threshold(diff, 28, 255, cv2.THRESH_BINARY)
+            motion_pct = float(np.count_nonzero(thresh)) / thresh.size
+            if 0.015 < motion_pct < 0.45 and not self.ptz.current_velocity()[0]:
+                self._last_motion_react_ts = now
+                self.mood = "excited"
+                self.ptz.perform_gesture("wave")
+                # Force an immediate Gemini vision check to see if waving
+                self._last_gemini_ts = 0.0
+        self._prev_gray = gray
 
         self._trigger_gemini_glance(frame)
 

@@ -31,16 +31,23 @@ def _parse_adts(adts: bytes) -> List[bytes]:
 
 
 def _text_to_gentle_adts(text: str, lang: str = "en") -> List[bytes]:
-    """Converts text to gentle, soft-volume 16kHz ADTS AAC frames for the camera speaker."""
+    """Converts text to a cute, pitched-up, softly muffled EMO-style little voice in 16kHz ADTS AAC."""
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         return []
     buf = io.BytesIO()
     gTTS(text=text or "Hello!", lang=lang).write_to_fp(buf)
+    # Cute little chirp + pitched-up warm muffled voice (asetrate*1.28, atempo=0.84, lowpass=2400Hz)
+    filter_complex = (
+        "aevalsrc='0.35*sin(2*PI*(520+280*t*4)*t)*exp(-4*t)':s=16000:d=0.14[chirp];"
+        "[0:a]aresample=16000,asetrate=16000*1.28,aresample=16000,atempo=0.84,lowpass=f=2400,volume=-3dB[voice];"
+        "[chirp][voice]concat=n=2:v=0:a=1[out]"
+    )
     proc = subprocess.run(
         [
             ffmpeg, "-y", "-i", "pipe:0",
-            "-af", "volume=-4dB",
+            "-filter_complex", filter_complex,
+            "-map", "[out]",
             "-ar", "16000", "-ac", "1", "-c:a", "aac", "-b:a", "32k", "-f", "adts", "pipe:1",
         ],
         input=buf.getvalue(),
