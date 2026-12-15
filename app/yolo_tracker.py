@@ -78,23 +78,24 @@ class YoloFollower:
         try:
             if images:
                 r = requests.post(
-                    "http://127.0.0.1:11434/api/generate",
+                    "http://127.0.0.1:11434/api/chat",
                     json={
                         "model": "moondream",
-                        "prompt": (
-                            "You are EMO, a cute little AI camera robot. Look at this image from your camera and answer the user directly in 1-2 short, warm sentences. "
-                            "Do NOT say beep boop or use asterisks.\n"
-                            f"User: {prompt_text}\nEMO:"
-                        ),
-                        "images": images,
+                        "messages": [
+                            {
+                                "role": "user",
+                                "content": f"Answer briefly in 1-2 friendly sentences based on this camera image: {prompt_text}",
+                                "images": images,
+                            }
+                        ],
                         "stream": False,
                         "keep_alive": "30m",
-                        "options": {"num_predict": 65, "temperature": 0.4},
+                        "options": {"num_predict": 70, "temperature": 0.4},
                     },
-                    timeout=10,
+                    timeout=12,
                 )
                 r.raise_for_status()
-                ans = (r.json().get("response") or "").strip()
+                ans = (r.json().get("message", {}).get("content") or "").strip()
                 if ans:
                     self.ai_summary = ans
                     return ans
