@@ -5,9 +5,9 @@ import logging
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -67,6 +67,13 @@ class TargetSettingsReq(BaseModel):
     target_name: Optional[str] = None
     auto_follow: Optional[bool] = None
     follow_speed: Optional[float] = None
+
+
+class AlarmSettingsReq(BaseModel):
+    alarm_armed: Optional[bool] = None
+    until_7am: Optional[bool] = None
+    watch_zone_enabled: Optional[bool] = None
+    gemini_api_key: Optional[str] = None
 
 
 class NudgeReq(BaseModel):
@@ -178,6 +185,62 @@ async def unlock_target() -> Dict[str, Any]:
     return {"ok": True}
 
 
+@app.post("/api/targets/upload")
+async def upload_target(name: str = Form("TARGET"), file: UploadFile = File(...)) -> Dict[str, Any]:
+    data = await file.read()
+    ok, msg = await asyncio.to_thread(yolo.add_reference_photo, name, data)
+    return {"ok": ok, "message": msg, "targets": yolo.list_references()}
+
+
+@app.get("/api/targets")
+async def list_targets() -> Dict[str, Any]:
+    return {"targets": yolo.list_references()}
+
+
+@app.delete("/api/targets/{name}")
+async def delete_target(name: str) -> Dict[str, Any]:
+    return {"ok": yolo.remove_reference(name), "targets": yolo.list_references()}
+
+
+@app.get("/api/targets/thumb/{name}")
+async def get_target_thumb(name: str) -> Response:
+    jpg = yolo.get_reference_thumb(name)
+    if not jpg:
+        raise HTTPException(status_code=404, detail="Not found")
+    return Response(content=jpg, media_type="image/jpeg")
+
+
+@app.get("/api/subjects/{track_id}/frame/{idx}")
+async def get_subject_frame(track_id: int, idx: int) -> Response:
+    jpg = yolo.get_subject_frame_bytes(track_id, idx)
+    if not jpg:
+        raise HTTPException(status_code=404, detail="Not found")
+    return Response(content=jpg, media_type="image/jpeg")
+
+
+@app.post("/api/alarm/settings")
+async def alarm_settings(req: AlarmSettingsReq) -> Dict[str, Any]:
+    global cfg
+    if req.alarm_armed is not None:
+        yolo.alarm_armed = req.alarm_armed
+    if req.until_7am is not None:
+        yolo.until_7am = req.until_7am
+    if req.watch_zone_enabled is not None:
+        yolo.watch_zone_enabled = req.watch_zone_enabled
+    if req.gemini_api_key is not None:
+        yolo.gemini_api_key = req.gemini_api_key.strip()
+        cfg.gemini_api_key = yolo.gemini_api_key
+        save_config(cfg)
+    return {"ok": True}
+
+
+@app.post("/api/alarm/test")
+async def alarm_test() -> Dict[str, Any]:
+    yolo.alarm_active_ts = 0.0
+    yolo.trigger_partez_alarm("MANUAL TEST: PARTEZ! PARTEZ!")
+    return {"ok": True}
+
+
 @app.post("/api/ptz/nudge")
 async def ptz_nudge(req: NudgeReq) -> Dict[str, Any]:
     ptz.nudge(req.pan, req.tilt, req.duration)
@@ -190,10 +253,10 @@ async def ptz_home() -> Dict[str, Any]:
     return {"ok": ok, "message": msg}
 
 
-async def _mjpeg_generator():
+async def _mjpeg_generator(zoom: bool = False):
     boundary = b"--frame\r\nContent-Type: image/jpeg\r\n\r\n"
     while True:
-        jpg = engine.get_main_jpeg()
+        jpg = engine.get_zoom_jpeg() if zoom else engine.get_main_jpeg()
         if jpg:
             yield boundary + jpg + b"\r\n"
         await asyncio.sleep(0.04)
@@ -201,7 +264,25 @@ async def _mjpeg_generator():
 
 @app.get("/api/stream/main")
 async def stream_main() -> StreamingResponse:
-    return StreamingResponse(_mjpeg_generator(), media_type="multipart/x-mixed-replace; boundary=frame")
+    return StreamingResponse(_mjpeg_generator(False), media_type="multipart/x-mixed-replace; boundary=frame")
+
+
+@app.get("/api/stream/zoom")
+async def stream_zoom() -> StreamingResponse:
+    return StreamingResponse(_mjpeg_generator(True), media_type="multipart/x-mixed-replace; boundary=frame")
+
+
+@app.get("/api/captures")
+async def list_captures() -> Dict[str, Any]:
+    return {"capture_dir": str(yolo.capture.out_dir), "items": yolo.capture.list_files()}
+
+
+@app.get("/api/captures/{filename}")
+async def get_capture(filename: str) -> FileResponse:
+    p = (yolo.capture.out_dir / filename).resolve()
+    if not str(p).startswith(str(yolo.capture.out_dir.resolve())) or not p.is_file():
+        raise HTTPException(status_code=404, detail="Not found")
+    return FileResponse(p)
 
 
 @app.websocket("/ws/telemetry")
@@ -219,5 +300,6 @@ async def ws_telemetry(ws: WebSocket) -> None:
 
 @app.on_event("shutdown")
 def on_shutdown() -> None:
+    yolo.capture.stop()
     engine.shutdown()
     ptz.shutdown()

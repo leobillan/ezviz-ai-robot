@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>EZVIZ API + YOLO Person Tracker</title>
+  <title>EZVIZ Window Guard // YOLO + Target Recognition</title>
   <style>
     :root {
       --bg: #080b12; --panel: #111723; --panel-2: #172030;
       --border: #253147; --text: #e8eef8; --muted: #8b9bb4;
-      --accent: #38bdf8; --danger: #ef4444; --ok: #22c55e;
+      --accent: #38bdf8; --danger: #ef4444; --ok: #22c55e; --warn: #f59e0b;
     }
     * { box-sizing: border-box; }
     body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif; background: var(--bg); color: var(--text); }
@@ -16,15 +16,20 @@
       display: flex; align-items: center; justify-content: space-between;
       padding: 12px 20px; background: var(--panel); border-bottom: 1px solid var(--border); flex-wrap: wrap; gap: 10px;
     }
-    .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; flex-wrap: wrap; }
     .badge { padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; background: #1e293b; color: var(--accent); }
     .badge.FOLLOWING { background: rgba(239, 68, 68, 0.2); color: #f87171; border: 1px solid var(--danger); }
     .badge.ok { background: #14532d; color: #86efac; }
-    .container { max-width: 1200px; margin: 0 auto; padding: 16px 20px 36px; display: flex; flex-direction: column; gap: 16px; }
-    .grid { display: grid; grid-template-columns: 1.5fr 1fr; gap: 16px; }
-    @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+    .badge.alarm { background: #991b1b; color: #fecaca; animation: pulse 0.7s infinite; }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.45} }
+
+    .container { max-width: 1440px; margin: 0 auto; padding: 16px 20px 36px; display: flex; flex-direction: column; gap: 16px; }
+    .feeds { display: grid; grid-template-columns: 1.55fr 1fr; gap: 16px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; }
+    @media (max-width: 1000px) { .feeds, .grid { grid-template-columns: 1fr; } }
+
     .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 14px; }
-    .card-h { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; margin-bottom: 10px; display: flex; justify-content: space-between; }
+    .card-h { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
     .video-wrap { background: #04060a; border: 1px solid var(--border); border-radius: 10px; aspect-ratio: 16/9; overflow: hidden; }
     .video-wrap img { width: 100%; height: 100%; object-fit: contain; display: block; cursor: crosshair; }
     .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
@@ -37,94 +42,126 @@
     button.primary { background: #0284c7; border-color: #38bdf8; }
     button.danger { background: #7f1d1d; border-color: #ef4444; }
     .pills { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
-    .pill { font-size: 12px; padding: 5px 10px; border-radius: 6px; background: var(--panel-2); border: 1px solid var(--border); cursor: pointer; }
+    .pill { font-size: 12px; padding: 5px 10px; border-radius: 6px; background: var(--panel-2); border: 1px solid var(--border); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
     .pill.locked { border-color: var(--danger); background: rgba(239,68,68,0.2); color: #fca5a5; }
-    .dpad { display: grid; grid-template-columns: repeat(3, 48px); gap: 6px; justify-content: center; margin: 10px 0; }
-    .dpad button { height: 40px; padding: 0; }
+    .dpad { display: grid; grid-template-columns: repeat(3, 44px); gap: 6px; justify-content: center; margin: 10px 0; }
+    .dpad button { height: 38px; padding: 0; }
+
+    .subjects-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+    .subj-card { background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
+    .subj-thumbs { display: flex; gap: 4px; overflow-x: auto; margin-top: 6px; }
+    .subj-thumbs img { width: 52px; height: 68px; object-fit: cover; border-radius: 6px; border: 1px solid var(--border); }
+
+    .cap-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
+    .cap-item { background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+    .cap-item img, .cap-item video { width: 100%; height: 120px; object-fit: cover; display: block; background: #000; }
+    .cap-meta { padding: 6px 8px; font-size: 11px; color: var(--muted); display: flex; justify-content: space-between; }
+    .cap-meta a { color: var(--accent); text-decoration: none; }
   </style>
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
-      <span>🎯 EZVIZ API + YOLO TRACKER</span>
+      <span>🎯 EZVIZ WINDOW GUARD // 1080p YOLO</span>
       <span id="mode-badge" class="badge">IDLE</span>
       <span id="fps-badge" class="badge">0 FPS</span>
+      <span id="alarm-badge" class="badge">ARMED UNTIL 7:00 AM</span>
       <span id="ezviz-badge" class="badge">EZVIZ API: Not Logged In</span>
     </div>
-    <span id="source-status" style="font-size:12px;color:var(--muted);">Connecting...</span>
+    <div style="display:flex;gap:8px;align-items:center;">
+      <span id="source-status" style="font-size:12px;color:var(--muted);">Connecting...</span>
+      <button onclick="goFullscreen()">⛶ Fullscreen</button>
+    </div>
   </header>
 
   <main class="container">
-    <section class="card">
-      <div class="card-h">
-        <span>1. Real EZVIZ Cloud API (PTZ + Camera List)</span>
-        <span id="ezviz-msg" style="color:var(--accent);"></span>
+    <section class="feeds">
+      <div class="card">
+        <div class="card-h">
+          <span>Main Window Feed (1080p — Click any person to follow)</span>
+          <span id="ptz-cmd-readout">PTZ (0, 0)</span>
+        </div>
+        <div class="video-wrap" id="feed-wrap">
+          <img id="live-feed" alt="YOLO Live Feed" />
+        </div>
       </div>
-      <div class="row">
-        <input id="ez-email" type="text" placeholder="EZVIZ Account Email" style="flex:1;min-width:170px;" />
-        <input id="ez-pass" type="password" placeholder="EZVIZ Account Password" style="flex:1;min-width:160px;" />
-        <select id="ez-region">
-          <option value="apiieu.ezvizlife.com">Europe (apiieu.ezvizlife.com)</option>
-          <option value="apiius.ezvizlife.com">Americas (apiius.ezvizlife.com)</option>
-          <option value="apiisgp.ezvizlife.com">Asia/SG (apiisgp.ezvizlife.com)</option>
-        </select>
-        <button class="primary" onclick="ezvizLogin()">Login EZVIZ API</button>
-      </div>
-      <div id="ez-devices" class="pills"></div>
-    </section>
 
-    <section class="card">
-      <div class="card-h">
-        <span>2. Video Source &amp; LAN Connection</span>
-        <span id="lan-msg" style="color:var(--muted);"></span>
+      <div class="card">
+        <div class="card-h">
+          <span>Digital Zoom Follow Cam</span>
+          <span id="zoom-readout">1.0x</span>
+        </div>
+        <div class="video-wrap">
+          <img id="zoom-feed" alt="Digital Zoom Feed" />
+        </div>
       </div>
-      <div class="row" style="margin-bottom:0;">
-        <select id="src-mode">
-          <option value="ezviz_cloud">EZVIZ Cloud Feed (Snapshot)</option>
-          <option value="rtsp">EZVIZ RTSP Camera (LAN)</option>
-          <option value="webcam">Mac Webcam</option>
-          <option value="simulator">YOLO Simulator</option>
-        </select>
-        <input id="cam-ip" type="text" placeholder="Camera IP (e.g. 192.168.1.117)" style="width:180px;" />
-        <input id="cam-code" type="text" placeholder="6-char Verification Code" style="width:180px;" />
-        <button onclick="discoverLan()">🔍 Scan LAN</button>
-        <button class="primary" onclick="connectSource()">Connect Feed</button>
-      </div>
-      <div id="lan-list" class="pills"></div>
     </section>
 
     <section class="grid">
       <div class="card">
-        <div class="card-h">
-          <span>Live YOLO Feed (Click any person to follow)</span>
-          <span id="ptz-cmd-readout">PTZ (0, 0)</span>
+        <div class="card-h"><span>1. EZVIZ Cloud &amp; Source</span><span id="ezviz-msg" style="color:var(--accent);"></span></div>
+        <div class="row">
+          <input id="ez-email" type="text" placeholder="EZVIZ Email" style="flex:1;" />
+          <input id="ez-pass" type="password" placeholder="EZVIZ Password" style="flex:1;" />
+          <select id="ez-region">
+            <option value="apiieu.ezvizlife.com">Europe</option>
+            <option value="apiius.ezvizlife.com">Americas</option>
+            <option value="apiisgp.ezvizlife.com">Asia</option>
+          </select>
+          <button class="primary" onclick="ezvizLogin()">Login</button>
         </div>
-        <div class="video-wrap">
-          <img id="live-feed" src="http://127.0.0.1:8000/api/stream/main" alt="YOLO Live Feed" />
+        <div id="ez-devices" class="pills"></div>
+        <div class="row" style="margin-top:8px;margin-bottom:0;">
+          <select id="src-mode">
+            <option value="ezviz_cloud">EZVIZ Live Stream (24fps)</option>
+            <option value="rtsp">EZVIZ RTSP (LAN)</option>
+            <option value="webcam">Mac Webcam</option>
+            <option value="simulator">Simulator</option>
+          </select>
+          <input id="cam-ip" type="text" placeholder="IP" style="width:120px;" />
+          <input id="cam-code" type="text" placeholder="Code" style="width:90px;" />
+          <button class="primary" onclick="connectSource()">Connect</button>
         </div>
       </div>
 
       <div class="card">
-        <div class="card-h">
-          <span>YOLO Target &amp; EZVIZ PTZ Control</span>
+        <div class="card-h"><span>2. Target Recognition (Upload Photo)</span></div>
+        <div class="row">
+          <input id="ref-name" type="text" placeholder="Person Name (e.g. Alex)" style="flex:1;" />
+          <input id="ref-file" type="file" accept="image/*" style="flex:1;padding:5px;" />
+          <button class="primary" onclick="uploadTarget()">Upload</button>
+        </div>
+        <div id="ref-list" class="pills"></div>
+        <div class="row" style="margin-top:10px;">
+          <input id="target-name" type="text" value="TARGET" style="flex:1;" />
+          <button onclick="pushTargetSettings()">Set Name</button>
           <button class="danger" onclick="unlockTarget()">Unlock</button>
         </div>
-        <div class="row">
-          <input id="target-name" type="text" value="TARGET" placeholder="Target Name" style="flex:1;" />
-          <button onclick="pushTargetSettings()">Set Name</button>
-        </div>
-        <label style="display:flex;justify-content:space-between;font-size:13px;padding:6px 0;">
-          <span>Auto-Follow Largest Person</span>
-          <input id="chk-autofollow" type="checkbox" checked onchange="pushTargetSettings()" />
-        </label>
-        <label style="display:flex;align-items:center;gap:10px;font-size:13px;padding:6px 0;">
-          <span>Speed (<b id="lbl-spd">0.9</b>)</span>
-          <input id="rng-spd" type="range" min="0.2" max="1.0" step="0.05" value="0.9" style="flex:1;" oninput="document.getElementById('lbl-spd').textContent=this.value" onchange="pushTargetSettings()" />
-        </label>
-
-        <div style="font-size:12px;color:var(--muted);margin-top:8px;">Detected People:</div>
         <div id="det-pills" class="pills"></div>
+      </div>
 
+      <div class="card">
+        <div class="card-h">
+          <span>3. Window Alarm &amp; Gemini AI</span>
+          <button class="danger" onclick="testAlarm()">🔊 Test Scream</button>
+        </div>
+        <label style="display:flex;justify-content:space-between;font-size:13px;padding:4px 0;">
+          <span>Arm Scream &amp; Siren ("COME OUT!" / "PARTEZ!")</span>
+          <input id="chk-alarm" type="checkbox" checked onchange="pushAlarmSettings()" />
+        </label>
+        <label style="display:flex;justify-content:space-between;font-size:13px;padding:4px 0;">
+          <span>Schedule: Until 7:00 AM</span>
+          <input id="chk-7am" type="checkbox" checked onchange="pushAlarmSettings()" />
+        </label>
+        <label style="display:flex;justify-content:space-between;font-size:13px;padding:4px 0;">
+          <span>Window Watch Zone Box</span>
+          <input id="chk-watchzone" type="checkbox" onchange="pushAlarmSettings()" />
+        </label>
+        <div class="row" style="margin-top:6px;">
+          <input id="gemini-key" type="password" placeholder="Gemini API Key (optional)" style="flex:1;" />
+          <button onclick="pushAlarmSettings()">Save AI</button>
+        </div>
+        <div id="ai-summary" style="font-size:12px;color:var(--accent);min-height:18px;"></div>
         <div class="dpad">
           <div></div><button onclick="nudge(0, 0.8)">▲</button><div></div>
           <button onclick="nudge(-0.8, 0)">◀</button><button onclick="ptzHome()">⌂</button><button onclick="nudge(0.8, 0)">▶</button>
@@ -132,10 +169,21 @@
         </div>
       </div>
     </section>
+
+    <section class="card">
+      <div class="card-h"><span>Multi-Frame Subjects Detected</span><span id="alert-latest" style="color:var(--warn);"></span></div>
+      <div id="subjects-grid" class="subjects-grid"></div>
+    </section>
+
+    <section class="card">
+      <div class="card-h"><span>Saved Photos &amp; Videos (~/Downloads/EZVIZ_Captures)</span><button onclick="refreshCaptures()">Refresh</button></div>
+      <div id="cap-grid" class="cap-grid"></div>
+    </section>
   </main>
 
   <script>
     const API = location.port === "8000" ? "" : "http://127.0.0.1:8000";
+    let lastAlarmPlay = 0;
 
     async function api(path, method = "GET", body = null) {
       const opts = { method, headers: {} };
@@ -146,47 +194,85 @@
       return fetch(`${API}${path}`, opts).then(r => r.json());
     }
 
+    function goFullscreen() {
+      const el = document.getElementById("feed-wrap");
+      if (el.requestFullscreen) el.requestFullscreen();
+    }
+
+    function playLoudSirenAndScream(reason) {
+      const now = Date.now();
+      if (now - lastAlarmPlay < 4500) return;
+      lastAlarmPlay = now;
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sawtooth";
+        gain.gain.value = 0.45;
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        const t = ctx.currentTime;
+        osc.frequency.setValueAtTime(680, t);
+        osc.frequency.linearRampToValueAtTime(1250, t + 0.35);
+        osc.frequency.linearRampToValueAtTime(680, t + 0.70);
+        osc.frequency.linearRampToValueAtTime(1250, t + 1.05);
+        osc.start(t);
+        osc.stop(t + 1.15);
+      } catch (_) {}
+
+      if ("speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+        const phrase = (reason && reason.includes("COME OUT")) ? "COME OUT! COME OUT!" : "PARTEZ! PARTEZ!";
+        const u = new SpeechSynthesisUtterance(phrase);
+        u.volume = 1.0;
+        u.rate = 1.15;
+        u.pitch = 1.1;
+        window.speechSynthesis.speak(u);
+      }
+    }
+
+    async function uploadTarget() {
+      const name = document.getElementById("ref-name").value.trim() || "TARGET";
+      const file = document.getElementById("ref-file").files[0];
+      if (!file) return alert("Choose a photo first");
+      const fd = new FormData();
+      fd.append("name", name);
+      fd.append("file", file);
+      const res = await fetch(`${API}/api/targets/upload`, { method: "POST", body: fd }).then(r => r.json());
+      if (!res.ok) alert(res.message);
+      renderRefs(res.targets || []);
+    }
+
+    function renderRefs(list) {
+      const wrap = document.getElementById("ref-list");
+      wrap.innerHTML = "";
+      for (const r of list) {
+        const span = document.createElement("span");
+        span.className = "pill";
+        span.innerHTML = `<img src="${API}${r.url}" style="width:24px;height:28px;object-fit:cover;border-radius:4px;" /> <b>${r.name}</b> <a href="#" onclick="delRef('${r.name}');return false;" style="color:#f87171;">✕</a>`;
+        wrap.appendChild(span);
+      }
+    }
+
+    async function delRef(name) {
+      const res = await fetch(`${API}/api/targets/${encodeURIComponent(name)}`, { method: "DELETE" }).then(r => r.json());
+      renderRefs(res.targets || []);
+    }
+
     async function ezvizLogin() {
       const email = document.getElementById("ez-email").value.trim();
       const password = document.getElementById("ez-pass").value;
       const region = document.getElementById("ez-region").value;
-      if (!email || !password) return alert("Enter EZVIZ account email and password");
       localStorage.setItem("ez_email", email);
-      document.getElementById("ezviz-msg").textContent = "Logging in...";
       const res = await api("/api/ezviz/login", "POST", { email, password, region });
-      if (!res.ok) {
-        document.getElementById("ezviz-msg").textContent = res.error || "Login failed";
-        return;
-      }
-      document.getElementById("ezviz-msg").textContent = `Loaded ${res.devices.length} camera(s)`;
+      document.getElementById("ezviz-msg").textContent = res.ok ? `Loaded ${res.devices.length}` : (res.error || "Failed");
       const wrap = document.getElementById("ez-devices");
       wrap.innerHTML = "";
-      for (const d of res.devices) {
+      for (const d of res.devices || []) {
         const b = document.createElement("button");
         b.className = "pill";
-        b.textContent = `${d.name} (${d.serial}) ${d.local_ip ? "- " + d.local_ip : ""}`;
-        b.onclick = () => {
-          if (d.local_ip) document.getElementById("cam-ip").value = d.local_ip;
-          api("/api/ezviz/login", "POST", { email, password, region, serial: d.serial });
-        };
-        wrap.appendChild(b);
-        if (d.local_ip && !document.getElementById("cam-ip").value) {
-          document.getElementById("cam-ip").value = d.local_ip;
-        }
-      }
-    }
-
-    async function discoverLan() {
-      document.getElementById("lan-msg").textContent = "Scanning LAN...";
-      const res = await api("/api/discover");
-      const wrap = document.getElementById("lan-list");
-      wrap.innerHTML = "";
-      document.getElementById("lan-msg").textContent = `Found ${res.cameras.length} LAN camera(s)`;
-      for (const c of res.cameras) {
-        const b = document.createElement("button");
-        b.className = "pill";
-        b.textContent = `${c.label}: ${c.ip}`;
-        b.onclick = () => { document.getElementById("cam-ip").value = c.ip; };
+        b.textContent = `${d.name} (${d.serial})`;
+        b.onclick = () => api("/api/ezviz/login", "POST", { email, password, region, serial: d.serial });
         wrap.appendChild(b);
       }
     }
@@ -195,32 +281,44 @@
       const source_mode = document.getElementById("src-mode").value;
       const ip = document.getElementById("cam-ip").value.trim();
       const password = document.getElementById("cam-code").value.trim();
-      if (ip) localStorage.setItem("ezviz_ip", ip);
-      if (password) localStorage.setItem("ezviz_code", password);
-      const res = await api("/api/connect_auto", "POST", { source_mode, ip, password });
-      document.getElementById("lan-msg").textContent = res.ptz_message || "Updated";
+      await api("/api/connect_auto", "POST", { source_mode, ip, password });
       document.getElementById("live-feed").src = `${API}/api/stream/main?t=${Date.now()}`;
+      document.getElementById("zoom-feed").src = `${API}/api/stream/zoom?t=${Date.now()}`;
     }
 
     document.getElementById("live-feed").addEventListener("click", (e) => {
       const r = e.target.getBoundingClientRect();
-      api("/api/target/select", "POST", {
-        norm_x: (e.clientX - r.left) / r.width,
-        norm_y: (e.clientY - r.top) / r.height
-      });
+      api("/api/target/select", "POST", { norm_x: (e.clientX - r.left) / r.width, norm_y: (e.clientY - r.top) / r.height });
     });
 
-    async function pushTargetSettings() {
-      await api("/api/target/settings", "POST", {
-        target_name: document.getElementById("target-name").value,
-        auto_follow: document.getElementById("chk-autofollow").checked,
-        follow_speed: parseFloat(document.getElementById("rng-spd").value)
+    function pushTargetSettings() { api("/api/target/settings", "POST", { target_name: document.getElementById("target-name").value }); }
+    function pushAlarmSettings() {
+      api("/api/alarm/settings", "POST", {
+        alarm_armed: document.getElementById("chk-alarm").checked,
+        until_7am: document.getElementById("chk-7am").checked,
+        watch_zone_enabled: document.getElementById("chk-watchzone").checked,
+        gemini_api_key: document.getElementById("gemini-key").value.trim()
       });
     }
-
+    function testAlarm() { playLoudSirenAndScream("COME OUT! COME OUT!"); api("/api/alarm/test", "POST", {}); }
     function unlockTarget() { api("/api/target/unlock", "POST", {}); }
-    function nudge(pan, tilt) { api("/api/ptz/nudge", "POST", { pan, tilt, duration: 0.3 }); }
+    function nudge(pan, tilt) { api("/api/ptz/nudge", "POST", { pan, tilt, duration: 0.35 }); }
     function ptzHome() { api("/api/ptz/home", "POST", {}); }
+
+    async function refreshCaptures() {
+      const data = await api("/api/captures");
+      const grid = document.getElementById("cap-grid");
+      grid.innerHTML = "";
+      for (const item of data.items || []) {
+        const div = document.createElement("div");
+        div.className = "cap-item";
+        const media = item.kind === "video"
+          ? `<video src="${API}${item.url}" controls preload="metadata"></video>`
+          : `<a href="${API}${item.url}" target="_blank"><img src="${API}${item.url}" loading="lazy" /></a>`;
+        div.innerHTML = `${media}<div class="cap-meta"><span>${item.filename}</span><a href="${API}${item.url}" download>Save</a></div>`;
+        grid.appendChild(div);
+      }
+    }
 
     function connectTelemetry() {
       const wsBase = API ? API.replace("http", "ws") : `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}`;
@@ -231,10 +329,24 @@
         mb.textContent = t.mode || "IDLE";
         mb.className = `badge ${t.mode || "IDLE"}`;
         document.getElementById("fps-badge").textContent = `${t.fps || 0} FPS`;
+        document.getElementById("zoom-readout").textContent = `${t.zoom || 1.0}x`;
         document.getElementById("source-status").textContent = t.source_status || "";
         const eb = document.getElementById("ezviz-badge");
         eb.textContent = t.ezviz_cloud_connected ? "EZVIZ API: Connected" : "EZVIZ API: Not Logged In";
         eb.className = `badge ${t.ezviz_cloud_connected ? "ok" : ""}`;
+
+        const ab = document.getElementById("alarm-badge");
+        if (t.alarm_triggered) {
+          ab.textContent = t.last_alarm_reason || "ALARM!";
+          ab.className = "badge alarm";
+          playLoudSirenAndScream(t.last_alarm_reason || "");
+        } else {
+          ab.textContent = t.alarm_armed ? (t.until_7am ? "ARMED UNTIL 7:00 AM" : "ARMED") : "DISARMED";
+          ab.className = `badge ${t.alarm_armed ? "ok" : ""}`;
+        }
+
+        if (t.ai_summary) document.getElementById("ai-summary").textContent = `Gemini: ${t.ai_summary}`;
+        if (t.alerts && t.alerts.length) document.getElementById("alert-latest").textContent = `${t.alerts[0].ts} - ${t.alerts[0].reason}`;
         if (t.ptz_cmd) document.getElementById("ptz-cmd-readout").textContent = `PTZ (${t.ptz_cmd.pan}, ${t.ptz_cmd.tilt})`;
 
         const pills = document.getElementById("det-pills");
@@ -242,18 +354,30 @@
         for (const d of t.detections || []) {
           const b = document.createElement("button");
           b.className = `pill ${d.locked ? "locked" : ""}`;
-          b.textContent = d.locked ? `🎯 ${t.target_name} #${d.track_id}` : `Person #${d.track_id} (${Math.round(d.conf * 100)}%)`;
+          b.textContent = d.matched_name ? `🎯 ${d.matched_name}` : (d.locked ? `🎯 ${t.target_name} #${d.track_id}` : `Person #${d.track_id}`);
           b.onclick = () => api("/api/target/select", "POST", { track_id: d.track_id });
           pills.appendChild(b);
+        }
+
+        const sg = document.getElementById("subjects-grid");
+        sg.innerHTML = "";
+        for (const s of t.subjects || []) {
+          const card = document.createElement("div");
+          card.className = "subj-card";
+          const imgs = (s.frames || []).map(u => `<img src="${API}${u}" />`).join("");
+          card.innerHTML = `<div style="font-size:12px;font-weight:700;">${s.name} (${s.frame_count} frames)</div><div class="subj-thumbs">${imgs}</div>`;
+          sg.appendChild(card);
         }
       };
       ws.onclose = () => setTimeout(connectTelemetry, 1500);
     }
 
     if (localStorage.getItem("ez_email")) document.getElementById("ez-email").value = localStorage.getItem("ez_email");
-    if (localStorage.getItem("ezviz_ip")) document.getElementById("cam-ip").value = localStorage.getItem("ezviz_ip");
-    if (localStorage.getItem("ezviz_code")) document.getElementById("cam-code").value = localStorage.getItem("ezviz_code");
     document.getElementById("live-feed").src = `${API}/api/stream/main`;
+    document.getElementById("zoom-feed").src = `${API}/api/stream/zoom`;
+    api("/api/targets").then(d => renderRefs(d.targets || [])).catch(() => {});
+    refreshCaptures();
+    setInterval(refreshCaptures, 4500);
     connectTelemetry();
   </script>
 </body>

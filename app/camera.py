@@ -29,6 +29,7 @@ class VideoEngine:
         self._lock = threading.Lock()
         self._source_status: str = "Initializing..."
         self._main_jpg: Optional[bytes] = None
+        self._zoom_jpg: Optional[bytes] = None
         self._last_ts: float = time.monotonic()
         self._fps: float = 0.0
         self._telemetry: Dict[str, Any] = {"mode": "IDLE", "fps": 0.0, "detections": []}
@@ -45,6 +46,10 @@ class VideoEngine:
     def get_main_jpeg(self) -> Optional[bytes]:
         with self._lock:
             return self._main_jpg
+
+    def get_zoom_jpeg(self) -> Optional[bytes]:
+        with self._lock:
+            return self._zoom_jpg
 
     def get_telemetry(self) -> Dict[str, Any]:
         with self._lock:
@@ -162,12 +167,15 @@ class VideoEngine:
             if frame is None:
                 continue
 
-            hud, telemetry = self.yolo.process_frame(frame)
-            ok, buf = cv2.imencode(".jpg", hud, [cv2.IMWRITE_JPEG_QUALITY, 82])
+            hud, zm, tel = self.yolo.process_frame(frame)
+            ok, buf = cv2.imencode(".jpg", hud, [cv2.IMWRITE_JPEG_QUALITY, 88])
+            ok_z, buf_z = cv2.imencode(".jpg", zm, [cv2.IMWRITE_JPEG_QUALITY, 88])
             with self._lock:
                 if ok:
                     self._main_jpg = buf.tobytes()
-                self._telemetry = telemetry
+                if ok_z:
+                    self._zoom_jpg = buf_z.tobytes()
+                self._telemetry = tel
 
         if cap is not None:
             cap.release()
@@ -183,16 +191,19 @@ class VideoEngine:
         ffmpeg_bin = shutil.which("ffmpeg")
         if not client or not serial or not ffmpeg_bin:
             self._source_status = "Login to EZVIZ API first"
-            hud, tel = self.yolo.process_frame(self._placeholder(self._source_status))
+            hud, zm, tel = self.yolo.process_frame(self._placeholder(self._source_status))
             ok, buf = cv2.imencode(".jpg", hud)
+            ok_z, buf_z = cv2.imencode(".jpg", zm)
             with self._lock:
                 if ok:
                     self._main_jpg = buf.tobytes()
+                if ok_z:
+                    self._zoom_jpg = buf_z.tobytes()
                 self._telemetry = tel
             time.sleep(0.5)
             return
 
-        w_out, h_out = 960, 540
+        w_out, h_out = 1920, 1080
         frame_bytes = w_out * h_out * 3
         self._source_status = f"EZVIZ Live Stream ({serial})"
         logger.info("Starting EZVIZ live stream for %s", serial)
@@ -212,11 +223,14 @@ class VideoEngine:
                         dt = max(0.001, now - self._last_ts)
                         self._last_ts = now
                         self._fps = 0.85 * self._fps + 0.15 * (1.0 / dt) if self._fps > 0 else (1.0 / dt)
-                        hud, tel = self.yolo.process_frame(frm)
-                        ok, buf = cv2.imencode(".jpg", hud, [cv2.IMWRITE_JPEG_QUALITY, 80])
+                        hud, zm, tel = self.yolo.process_frame(frm)
+                        ok, buf = cv2.imencode(".jpg", hud, [cv2.IMWRITE_JPEG_QUALITY, 88])
+                        ok_z, buf_z = cv2.imencode(".jpg", zm, [cv2.IMWRITE_JPEG_QUALITY, 88])
                         with self._lock:
                             if ok:
                                 self._main_jpg = buf.tobytes()
+                            if ok_z:
+                                self._zoom_jpg = buf_z.tobytes()
                             self._telemetry = tel
 
                 reader_thread = None
