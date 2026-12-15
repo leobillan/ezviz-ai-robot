@@ -247,7 +247,7 @@ class MacMicWorker:
                     samples = np.frombuffer(data, dtype=np.int16).astype(np.float32)
                     rms = float(np.sqrt(np.mean(samples * samples))) if samples.size else 0.0
 
-                    if rms > 550.0:
+                    if rms > 260.0:
                         in_speech = True
                         silent_chunks = 0
                         speech_buf.extend(data)
@@ -256,6 +256,7 @@ class MacMicWorker:
                         silent_chunks += 1
                         if silent_chunks >= 3 or len(speech_buf) > sr * 2 * 7:
                             if len(speech_buf) >= sr:  # >= 0.5s
+                                logger.info("MacMic captured %d bytes speech (rms=%.0f)", len(speech_buf), rms)
                                 wav_io = io.BytesIO()
                                 with wave.open(wav_io, "wb") as wf:
                                     wf.setnchannels(1)

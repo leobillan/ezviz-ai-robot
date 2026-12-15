@@ -3,196 +3,152 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>EZVIZ AI Robot // Gemini Vision &amp; Camera Mic</title>
+  <title>EMO // Playful AI Camera Robot</title>
   <style>
     :root {
-      --bg: #080b12; --panel: #111723; --panel-2: #172030;
-      --border: #253147; --text: #e8eef8; --muted: #8b9bb4;
-      --accent: #38bdf8; --danger: #ef4444; --ok: #22c55e; --warn: #f59e0b;
+      --bg: #070910; --panel: #101522; --panel-2: #172033;
+      --border: #25324d; --text: #e8eef8; --muted: #8b9bb4;
+      --emo: #38bdf8; --ok: #22c55e; --pink: #f472b6;
     }
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif; background: var(--bg); color: var(--text); }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif; background: radial-gradient(circle at 50% 15%, #131c33, var(--bg) 70%); color: var(--text); }
     .topbar {
       display: flex; align-items: center; justify-content: space-between;
-      padding: 12px 20px; background: var(--panel); border-bottom: 1px solid var(--border); flex-wrap: wrap; gap: 10px;
+      padding: 12px 20px; background: rgba(16,21,34,0.92); border-bottom: 1px solid var(--border); flex-wrap: wrap; gap: 10px;
     }
-    .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; flex-wrap: wrap; }
-    .badge { padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; background: #1e293b; color: var(--accent); }
-    .badge.FOLLOWING { background: rgba(239, 68, 68, 0.2); color: #f87171; border: 1px solid var(--danger); }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; }
+    .badge { padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; background: #1e293b; color: var(--emo); }
     .badge.ok { background: #14532d; color: #86efac; }
-    .badge.alarm { background: #991b1b; color: #fecaca; animation: pulse 0.7s infinite; }
-    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.45} }
+    .container { max-width: 1120px; margin: 0 auto; padding: 18px 20px 36px; display: flex; flex-direction: column; gap: 16px; }
+    .stage { display: grid; grid-template-columns: 1fr 1.25fr; gap: 16px; }
+    @media (max-width: 850px) { .stage { grid-template-columns: 1fr; } }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 16px; }
+    .card-h { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; }
 
-    .container { max-width: 1440px; margin: 0 auto; padding: 16px 20px 36px; display: flex; flex-direction: column; gap: 16px; }
-    .feeds { display: grid; grid-template-columns: 1.55fr 1fr; gap: 16px; }
-    .grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; }
-    @media (max-width: 1000px) { .feeds, .grid { grid-template-columns: 1fr; } }
+    /* EMO Robot Face */
+    .emo-stage { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; min-height: 290px; }
+    .emo-head {
+      width: 220px; height: 165px; border-radius: 34px;
+      background: #050810; border: 4px solid #283655;
+      box-shadow: 0 12px 40px rgba(56, 189, 248, 0.18), inset 0 0 24px rgba(56,189,248,0.08);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      position: relative; transition: transform 0.22s ease;
+    }
+    .emo-head.mood-excited { border-color: var(--ok); animation: emoBounce 0.25s ease-in-out 3; }
+    .emo-head.mood-curious { transform: rotate(-7deg); }
+    .emo-head.mood-speaking { border-color: var(--emo); box-shadow: 0 0 36px rgba(56, 189, 248, 0.4); }
+    @keyframes emoBounce { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-10px)} }
 
-    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 14px; }
-    .card-h { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-    .video-wrap { background: #04060a; border: 1px solid var(--border); border-radius: 10px; aspect-ratio: 16/9; overflow: hidden; }
-    .video-wrap img { width: 100%; height: 100%; object-fit: contain; display: block; cursor: crosshair; }
-    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+    .emo-eyes { display: flex; gap: 36px; transition: transform 0.14s ease; }
+    .emo-eye {
+      width: 48px; height: 56px; border-radius: 16px;
+      background: var(--emo); box-shadow: 0 0 22px rgba(56, 189, 248, 0.7);
+      transition: height 0.08s, border-radius 0.12s, background 0.15s;
+    }
+    .emo-eye.blink { height: 6px; border-radius: 4px; margin: 25px 0; }
+    .emo-head.mood-excited .emo-eye { height: 22px; border-radius: 24px 24px 6px 6px; background: #4ade80; box-shadow: 0 0 22px rgba(74, 222, 128, 0.7); }
+    .emo-head.mood-listening .emo-eye { background: var(--pink); box-shadow: 0 0 22px rgba(244, 114, 182, 0.7); }
+    .emo-mouth { width: 32px; height: 6px; border-radius: 4px; background: var(--emo); margin-top: 16px; opacity: 0.8; }
+    .emo-head.mood-speaking .emo-mouth { animation: emoTalk 0.14s infinite alternate; }
+    @keyframes emoTalk { from { height: 5px; width: 28px; } to { height: 14px; width: 42px; } }
+
+    .video-wrap { background: #04060a; border: 1px solid var(--border); border-radius: 12px; aspect-ratio: 16/9; overflow: hidden; }
+    .video-wrap img { width: 100%; height: 100%; object-fit: contain; display: block; }
+
+    .chat-log {
+      background: #0a0d14; border: 1px solid var(--border); border-radius: 12px;
+      padding: 12px; height: 190px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px;
+    }
+    .msg { padding: 8px 12px; border-radius: 10px; font-size: 13px; max-width: 85%; line-height: 1.4; }
+    .msg.user { align-self: flex-end; background: #0c4a6e; color: #e0f2fe; }
+    .msg.bot { align-self: flex-start; background: var(--panel-2); border: 1px solid var(--border); }
+
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
     input, select, button {
       background: #0a0d14; color: var(--text); border: 1px solid var(--border);
-      border-radius: 8px; padding: 8px 11px; font-size: 13px;
+      border-radius: 9px; padding: 9px 12px; font-size: 13px;
     }
     button { background: var(--panel-2); font-weight: 600; cursor: pointer; }
-    button:hover { border-color: var(--accent); }
+    button:hover { border-color: var(--emo); }
     button.primary { background: #0284c7; border-color: #38bdf8; }
-    button.danger { background: #7f1d1d; border-color: #ef4444; }
-    .pills { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
-    .pill { font-size: 12px; padding: 5px 10px; border-radius: 6px; background: var(--panel-2); border: 1px solid var(--border); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
-    .pill.locked { border-color: var(--danger); background: rgba(239,68,68,0.2); color: #fca5a5; }
-    .dpad { display: grid; grid-template-columns: repeat(3, 44px); gap: 6px; justify-content: center; margin: 10px 0; }
-    .dpad button { height: 38px; padding: 0; }
-
-    .subjects-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
-    .subj-card { background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
-    .subj-thumbs { display: flex; gap: 4px; overflow-x: auto; margin-top: 6px; }
-    .subj-thumbs img { width: 52px; height: 68px; object-fit: cover; border-radius: 6px; border: 1px solid var(--border); }
-
-    .cap-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
-    .cap-item { background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
-    .cap-item img, .cap-item video { width: 100%; height: 120px; object-fit: cover; display: block; background: #000; }
-    .cap-meta { padding: 6px 8px; font-size: 11px; color: var(--muted); display: flex; justify-content: space-between; }
-    .cap-meta a { color: var(--accent); text-decoration: none; }
+    .dpad { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; }
   </style>
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
-      <span>🤖 EZVIZ AI ROBOT // GEMINI VISION</span>
+      <span>🤖 EMO // PLAYFUL AI ROBOT</span>
       <span id="mode-badge" class="badge">EXPLORING</span>
-      <span id="fps-badge" class="badge">0 FPS</span>
-      <span id="alarm-badge" class="badge ok">MAC MIC: ON</span>
-      <span id="ezviz-badge" class="badge">EZVIZ API: Not Logged In</span>
+      <span id="mic-badge" class="badge ok">MAC MIC: ON</span>
+      <span id="api-badge" class="badge">Checking API Key...</span>
+      <span id="ezviz-badge" class="badge">EZVIZ: Connected</span>
     </div>
-    <div style="display:flex;gap:8px;align-items:center;">
-      <span id="source-status" style="font-size:12px;color:var(--muted);">Connecting...</span>
-      <button onclick="goFullscreen()">⛶ Fullscreen</button>
-    </div>
+    <button class="primary" onclick="greetRobot()">👋 Say Hello</button>
   </header>
 
   <main class="container">
-    <section class="feeds">
-      <div class="card">
-        <div class="card-h">
-          <span>Main Window Feed (1080p)</span>
-          <label style="display:flex;align-items:center;gap:6px;text-transform:none;">
-            Zoom <b id="lbl-mzoom">1.0</b>x
-            <input id="rng-mzoom" type="range" min="1.0" max="4.0" step="0.2" value="1.0" style="width:95px;" oninput="document.getElementById('lbl-mzoom').textContent=Number(this.value).toFixed(1)" onchange="pushMainZoom(this.value)" />
-          </label>
-          <span id="ptz-cmd-readout">PTZ (0, 0)</span>
+    <section class="stage">
+      <div class="card emo-stage">
+        <div id="emo-head" class="emo-head">
+          <div id="emo-eyes" class="emo-eyes">
+            <div class="emo-eye" id="eye-l"></div>
+            <div class="emo-eye" id="eye-r"></div>
+          </div>
+          <div class="emo-mouth"></div>
         </div>
-        <div class="video-wrap" id="feed-wrap">
-          <img id="live-feed" alt="YOLO Live Feed" />
+        <div id="ai-summary" style="font-size:13px;color:var(--emo);text-align:center;min-height:20px;">Looking around happily...</div>
+        <div class="dpad">
+          <button onclick="nudge(-0.8, 0)">◀</button>
+          <button onclick="nudge(0, 0.8)">▲</button>
+          <button onclick="nudge(0, -0.8)">▼</button>
+          <button onclick="nudge(0.8, 0)">▶</button>
+          <button onclick="ptzHome()">⌂</button>
         </div>
       </div>
 
       <div class="card">
         <div class="card-h">
-          <span>Follow Target Photo (Snapshot)</span>
-          <span id="zoom-readout">1.0x</span>
+          <span>What EMO Sees (Live Camera)</span>
+          <span id="fps-badge" style="color:var(--muted);">0 FPS</span>
         </div>
         <div class="video-wrap">
-          <img id="follow-photo" alt="Latest Follow Photo" />
-        </div>
-      </div>
-    </section>
-
-    <section class="grid">
-      <div class="card">
-        <div class="card-h"><span>1. EZVIZ Cloud &amp; Source</span><span id="ezviz-msg" style="color:var(--accent);"></span></div>
-        <div class="row">
-          <input id="ez-email" type="text" placeholder="EZVIZ Email" style="flex:1;" />
-          <input id="ez-pass" type="password" placeholder="EZVIZ Password" style="flex:1;" />
-          <select id="ez-region">
-            <option value="apiieu.ezvizlife.com">Europe</option>
-            <option value="apiius.ezvizlife.com">Americas</option>
-            <option value="apiisgp.ezvizlife.com">Asia</option>
-          </select>
-          <button class="primary" onclick="ezvizLogin()">Login</button>
-        </div>
-        <div id="ez-devices" class="pills"></div>
-        <div class="row" style="margin-top:8px;margin-bottom:0;">
-          <select id="src-mode">
-            <option value="ezviz_cloud">EZVIZ Live Stream (24fps)</option>
-            <option value="rtsp">EZVIZ RTSP (LAN)</option>
-            <option value="webcam">Mac Webcam</option>
-            <option value="simulator">Simulator</option>
-          </select>
-          <input id="cam-ip" type="text" placeholder="IP" style="width:120px;" />
-          <input id="cam-code" type="text" placeholder="Code" style="width:90px;" />
-          <button class="primary" onclick="connectSource()">Connect</button>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-h"><span>2. Target Recognition (Upload Photo)</span></div>
-        <div class="row">
-          <input id="ref-name" type="text" placeholder="Person Name (e.g. Alex)" style="flex:1;" />
-          <input id="ref-file" type="file" accept="image/*" style="flex:1;padding:5px;" />
-          <button class="primary" onclick="uploadTarget()">Upload</button>
-        </div>
-        <div id="ref-list" class="pills"></div>
-        <div class="row" style="margin-top:10px;">
-          <input id="target-name" type="text" value="TARGET" style="flex:1;" />
-          <button onclick="pushTargetSettings()">Set Name</button>
-          <button class="danger" onclick="unlockTarget()">Unlock</button>
-        </div>
-        <div id="det-pills" class="pills"></div>
-      </div>
-
-      <div class="card">
-        <div class="card-h">
-          <span>3. AI Robot Brain &amp; Mac Hardware Mic</span>
-          <button class="primary" onclick="greetRobot()">👋 Gentle Hello</button>
-        </div>
-        <label style="display:flex;justify-content:space-between;font-size:13px;padding:4px 0;">
-          <span>Move All Around (Patrol Like a Robot)</span>
-          <input id="chk-roam" type="checkbox" checked onchange="pushAlarmSettings()" />
-        </label>
-        <label style="display:flex;justify-content:space-between;font-size:13px;padding:4px 0;">
-          <span>Always-On Mac Hardware Mic → Camera Speaker</span>
-          <input id="chk-cammic" type="checkbox" checked onchange="pushAlarmSettings()" />
-        </label>
-        <div class="row" style="margin-top:6px;">
-          <input id="gemini-key" type="password" placeholder="Gemini API Key" style="flex:1;" />
-          <select id="gemini-speak-mode">
-            <option value="always">Respond gently on camera</option>
-            <option value="off">Silent</option>
-          </select>
-          <button onclick="pushAlarmSettings()">Save AI</button>
-        </div>
-        <div id="ai-summary" style="font-size:12px;color:var(--accent);min-height:22px;padding:6px;background:#0a0d14;border-radius:6px;border:1px solid var(--border);margin-bottom:6px;">What Gemini sees will appear here...</div>
-        <div id="robot-voice-log" style="font-size:12px;color:var(--ok);min-height:20px;margin-bottom:6px;"></div>
-        <div class="row" style="margin-bottom:6px;">
-          <input id="ask-input" type="text" placeholder="Ask (e.g. Is my light on? / What's the weather?)" style="flex:1;" onkeydown="if(event.key==='Enter')askRobot()" />
-          <button class="primary" onclick="askRobot()">Ask AI</button>
-        </div>
-        <div class="dpad">
-          <div></div><button onclick="nudge(0, 0.8)">▲</button><div></div>
-          <button onclick="nudge(-0.8, 0)">◀</button><button onclick="ptzHome()">⌂</button><button onclick="nudge(0.8, 0)">▶</button>
-          <div></div><button onclick="nudge(0, -0.8)">▼</button><div></div>
+          <img id="live-feed" alt="Live Camera View" />
         </div>
       </div>
     </section>
 
     <section class="card">
-      <div class="card-h"><span>Multi-Frame Subjects Detected</span><span id="alert-latest" style="color:var(--warn);"></span></div>
-      <div id="subjects-grid" class="subjects-grid"></div>
+      <div class="card-h">
+        <span>Talk to EMO (Mac Hardware Mic → Camera Speaker + Web Search)</span>
+        <label style="font-size:12px;text-transform:none;display:flex;gap:12px;">
+          <span><input id="chk-roam" type="checkbox" checked onchange="saveSettings()" /> Patrol Around</span>
+          <span><input id="chk-mic" type="checkbox" checked onchange="saveSettings()" /> Mac Mic</span>
+        </label>
+      </div>
+      <div id="chat-log" class="chat-log">
+        <div class="msg bot">Hi! Talk into your Mac mic or type below — I see through the camera, search the web, and reply gently out of the camera speaker!</div>
+      </div>
+      <div class="row">
+        <input id="ask-input" type="text" placeholder="Ask anything (e.g. Is my light on? / What do you see? / Weather?)" style="flex:1;" onkeydown="if(event.key==='Enter')askRobot()" />
+        <button class="primary" onclick="askRobot()">Ask EMO</button>
+      </div>
     </section>
 
     <section class="card">
-      <div class="card-h"><span>Saved Photos &amp; Videos (~/Downloads/EZVIZ_Captures)</span><button onclick="refreshCaptures()">Refresh</button></div>
-      <div id="cap-grid" class="cap-grid"></div>
+      <div class="card-h"><span>Save API Key &amp; Camera Login</span><span id="save-status" style="color:var(--ok);"></span></div>
+      <div class="row" style="margin-top:0;">
+        <input id="gemini-key" type="password" placeholder="Paste Gemini API Key (AIza...)" style="flex:1.4;min-width:220px;" />
+        <button class="primary" onclick="saveApiKey()">💾 Save API Key</button>
+        <input id="ez-email" type="text" placeholder="EZVIZ Email" style="flex:1;min-width:150px;" />
+        <input id="ez-pass" type="password" placeholder="EZVIZ Password" style="flex:1;min-width:130px;" />
+        <button onclick="ezvizLogin()">Connect EZVIZ</button>
+      </div>
     </section>
   </main>
 
   <script>
     const API = location.port === "8000" ? "" : "http://127.0.0.1:8000";
-    let lastAlarmPlay = 0;
+    let lastChatLen = 0;
 
     async function api(path, method = "GET", body = null) {
       const opts = { method, headers: {} };
@@ -203,121 +159,53 @@
       return fetch(`${API}${path}`, opts).then(r => r.json());
     }
 
-    function goFullscreen() {
-      const el = document.getElementById("feed-wrap");
-      if (el.requestFullscreen) el.requestFullscreen();
+    async function saveApiKey() {
+      const key = document.getElementById("gemini-key").value.trim();
+      if (!key) return alert("Paste your Gemini API key first");
+      localStorage.setItem("emo_gemini_key", key);
+      const res = await api("/api/alarm/settings", "POST", { gemini_api_key: key });
+      document.getElementById("save-status").textContent = res.has_gemini_key ? "API Key Saved ✅" : "Failed";
+      document.getElementById("api-badge").textContent = "API Key: Saved ✅";
+      document.getElementById("api-badge").className = "badge ok";
     }
 
-    function playLoudSirenAndScream(reason) {
-      if (document.getElementById("chk-nudge")?.checked && "Notification" in window && Notification.permission === "granted") {
-        const now = Date.now();
-        if (now - lastAlarmPlay > 5500) {
-          lastAlarmPlay = now;
-          new Notification("🚨 EZVIZ FIRE ALARM", { body: reason || "COME OUT! COME OUT!" });
-        }
-      }
-    }
-
-    function pushMainZoom(val) {
-      api("/api/target/settings", "POST", { main_zoom: parseFloat(val) });
-    }
-
-    async function uploadTarget() {
-      const name = document.getElementById("ref-name").value.trim() || "TARGET";
-      const file = document.getElementById("ref-file").files[0];
-      if (!file) return alert("Choose a photo first");
-      const fd = new FormData();
-      fd.append("name", name);
-      fd.append("file", file);
-      const res = await fetch(`${API}/api/targets/upload`, { method: "POST", body: fd }).then(r => r.json());
-      if (!res.ok) alert(res.message);
-      renderRefs(res.targets || []);
-    }
-
-    function renderRefs(list) {
-      const wrap = document.getElementById("ref-list");
-      wrap.innerHTML = "";
-      for (const r of list) {
-        const span = document.createElement("span");
-        span.className = "pill";
-        span.innerHTML = `<img src="${API}${r.url}" style="width:24px;height:28px;object-fit:cover;border-radius:4px;" /> <b>${r.name}</b> <a href="#" onclick="delRef('${r.name}');return false;" style="color:#f87171;">✕</a>`;
-        wrap.appendChild(span);
-      }
-    }
-
-    async function delRef(name) {
-      const res = await fetch(`${API}/api/targets/${encodeURIComponent(name)}`, { method: "DELETE" }).then(r => r.json());
-      renderRefs(res.targets || []);
+    function saveSettings() {
+      api("/api/alarm/settings", "POST", {
+        roam_enabled: document.getElementById("chk-roam").checked,
+        cam_mic_enabled: document.getElementById("chk-mic").checked
+      });
     }
 
     async function ezvizLogin() {
       const email = document.getElementById("ez-email").value.trim();
       const password = document.getElementById("ez-pass").value;
-      const region = document.getElementById("ez-region").value;
       localStorage.setItem("ez_email", email);
-      const res = await api("/api/ezviz/login", "POST", { email, password, region });
-      document.getElementById("ezviz-msg").textContent = res.ok ? `Loaded ${res.devices.length}` : (res.error || "Failed");
-      const wrap = document.getElementById("ez-devices");
-      wrap.innerHTML = "";
-      for (const d of res.devices || []) {
-        const b = document.createElement("button");
-        b.className = "pill";
-        b.textContent = `${d.name} (${d.serial})`;
-        b.onclick = () => api("/api/ezviz/login", "POST", { email, password, region, serial: d.serial });
-        wrap.appendChild(b);
-      }
+      const res = await api("/api/ezviz/login", "POST", { email, password, region: "apiieu.ezvizlife.com" });
+      document.getElementById("save-status").textContent = res.ok ? `Connected ${res.connected_serial} ✅` : (res.error || "Failed");
     }
 
-    async function connectSource() {
-      const source_mode = document.getElementById("src-mode").value;
-      const ip = document.getElementById("cam-ip").value.trim();
-      const password = document.getElementById("cam-code").value.trim();
-      await api("/api/connect_auto", "POST", { source_mode, ip, password });
-      document.getElementById("live-feed").src = `${API}/api/stream/main?t=${Date.now()}`;
-      document.getElementById("follow-photo").src = `${API}/api/follow/latest.jpg?t=${Date.now()}`;
-    }
-
-    document.getElementById("live-feed").addEventListener("click", (e) => {
-      const r = e.target.getBoundingClientRect();
-      api("/api/target/select", "POST", { norm_x: (e.clientX - r.left) / r.width, norm_y: (e.clientY - r.top) / r.height });
-    });
-
-    function pushTargetSettings() { api("/api/target/settings", "POST", { target_name: document.getElementById("target-name").value }); }
-    function pushAlarmSettings() {
-      api("/api/alarm/settings", "POST", {
-        roam_enabled: document.getElementById("chk-roam").checked,
-        cam_mic_enabled: document.getElementById("chk-cammic").checked,
-        gemini_api_key: document.getElementById("gemini-key").value.trim(),
-        gemini_speak_mode: document.getElementById("gemini-speak-mode").value
-      });
-    }
     function greetRobot() { api("/api/robot/greet", "POST", {}); }
+    function nudge(pan, tilt) { api("/api/ptz/nudge", "POST", { pan, tilt, duration: 0.35 }); }
+    function ptzHome() { api("/api/ptz/home", "POST", {}); }
+
     async function askRobot() {
       const inp = document.getElementById("ask-input");
       const text = inp.value.trim();
       if (!text) return;
       inp.value = "";
-      document.getElementById("robot-voice-log").textContent = `You: "${text}" (thinking...)`;
-      const res = await api("/api/robot/ask", "POST", { text });
-      document.getElementById("robot-voice-log").textContent = `You: "${text}" → Robot: "${res.reply}"`;
+      await api("/api/robot/ask", "POST", { text });
     }
-    function unlockTarget() { api("/api/target/unlock", "POST", {}); }
-    function nudge(pan, tilt) { api("/api/ptz/nudge", "POST", { pan, tilt, duration: 0.35 }); }
-    function ptzHome() { api("/api/ptz/home", "POST", {}); }
 
-    async function refreshCaptures() {
-      const data = await api("/api/captures");
-      const grid = document.getElementById("cap-grid");
-      grid.innerHTML = "";
-      for (const item of data.items || []) {
-        const div = document.createElement("div");
-        div.className = "cap-item";
-        const media = item.kind === "video"
-          ? `<video src="${API}${item.url}" controls preload="metadata"></video>`
-          : `<a href="${API}${item.url}" target="_blank"><img src="${API}${item.url}" loading="lazy" /></a>`;
-        div.innerHTML = `${media}<div class="cap-meta"><span>${item.filename}</span><a href="${API}${item.url}" download>Save</a></div>`;
-        grid.appendChild(div);
+    function renderChat(items) {
+      if (!items || items.length === lastChatLen) return;
+      lastChatLen = items.length;
+      const log = document.getElementById("chat-log");
+      log.innerHTML = "";
+      for (const m of items) {
+        const u = document.createElement("div"); u.className = "msg user"; u.textContent = m.user; log.appendChild(u);
+        const b = document.createElement("div"); b.className = "msg bot"; b.textContent = m.bot; log.appendChild(b);
       }
+      log.scrollTop = log.scrollHeight;
     }
 
     function connectTelemetry() {
@@ -325,60 +213,34 @@
       const ws = new WebSocket(`${wsBase}/ws/telemetry`);
       ws.onmessage = (ev) => {
         const t = JSON.parse(ev.data);
-        const mb = document.getElementById("mode-badge");
-        mb.textContent = t.mode || "IDLE";
-        mb.className = `badge ${t.mode || "IDLE"}`;
+        document.getElementById("mode-badge").textContent = t.mode || "CHILLING";
         document.getElementById("fps-badge").textContent = `${t.fps || 0} FPS`;
-        document.getElementById("zoom-readout").textContent = `${t.zoom || 1.0}x`;
-        document.getElementById("source-status").textContent = t.source_status || "";
-        const eb = document.getElementById("ezviz-badge");
-        eb.textContent = t.ezviz_cloud_connected ? "EZVIZ API: Connected" : "EZVIZ API: Not Logged In";
-        eb.className = `badge ${t.ezviz_cloud_connected ? "ok" : ""}`;
+        document.getElementById("mic-badge").textContent = t.cam_mic_enabled ? "MAC MIC: ON" : "MAC MIC: OFF";
+        document.getElementById("mic-badge").className = `badge ${t.cam_mic_enabled ? "ok" : ""}`;
+        document.getElementById("api-badge").textContent = t.has_gemini_key ? "API Key: Saved ✅" : "API Key: Missing";
+        document.getElementById("api-badge").className = `badge ${t.has_gemini_key ? "ok" : ""}`;
+        document.getElementById("ezviz-badge").textContent = t.ezviz_cloud_connected ? "EZVIZ: Connected" : "EZVIZ: Offline";
+        document.getElementById("ezviz-badge").className = `badge ${t.ezviz_cloud_connected ? "ok" : ""}`;
+        if (t.ai_summary) document.getElementById("ai-summary").textContent = t.ai_summary;
 
-        const ab = document.getElementById("alarm-badge");
-        ab.textContent = t.cam_mic_enabled ? "MAC MIC: ON" : "MAC MIC: OFF";
-        ab.className = `badge ${t.cam_mic_enabled ? "ok" : ""}`;
-        if (t.last_reply) {
-          document.getElementById("robot-voice-log").textContent = `Heard: "${t.last_heard || '...'}" → Camera said: "${t.last_reply}"`;
+        const head = document.getElementById("emo-head");
+        head.className = `emo-head mood-${t.mood || "happy"}`;
+        if (t.ptz_pos) {
+          document.getElementById("emo-eyes").style.transform = `translate(${t.ptz_pos.pan * 14}px, ${-t.ptz_pos.tilt * 10}px)`;
         }
-
-        if (t.ai_summary) document.getElementById("ai-summary").textContent = `Gemini sees: ${t.ai_summary}`;
-        if (t.follow_photo_ts && t.follow_photo_ts !== window._lastFollowTs) {
-          window._lastFollowTs = t.follow_photo_ts;
-          document.getElementById("follow-photo").src = `${API}/api/follow/latest.jpg?t=${t.follow_photo_ts}`;
-        }
-        if (t.alerts && t.alerts.length) document.getElementById("alert-latest").textContent = `${t.alerts[0].ts} - ${t.alerts[0].reason}`;
-        if (t.ptz_cmd) document.getElementById("ptz-cmd-readout").textContent = `PTZ (${t.ptz_cmd.pan}, ${t.ptz_cmd.tilt})`;
-
-        const pills = document.getElementById("det-pills");
-        pills.innerHTML = "";
-        for (const d of t.detections || []) {
-          const b = document.createElement("button");
-          b.className = `pill ${d.locked ? "locked" : ""}`;
-          b.textContent = d.matched_name ? `🎯 ${d.matched_name}` : (d.locked ? `🎯 ${t.target_name} #${d.track_id}` : `Person #${d.track_id}`);
-          b.onclick = () => api("/api/target/select", "POST", { track_id: d.track_id });
-          pills.appendChild(b);
-        }
-
-        const sg = document.getElementById("subjects-grid");
-        sg.innerHTML = "";
-        for (const s of t.subjects || []) {
-          const card = document.createElement("div");
-          card.className = "subj-card";
-          const imgs = (s.frames || []).map(u => `<img src="${API}${u}" />`).join("");
-          card.innerHTML = `<div style="font-size:12px;font-weight:700;">${s.name} (${s.frame_count} frames)</div><div class="subj-thumbs">${imgs}</div>`;
-          sg.appendChild(card);
-        }
+        renderChat(t.chat_log || []);
       };
       ws.onclose = () => setTimeout(connectTelemetry, 1500);
     }
 
+    // Restore saved API key & email automatically
+    const savedKey = localStorage.getItem("emo_gemini_key");
+    if (savedKey) {
+      document.getElementById("gemini-key").value = savedKey;
+      api("/api/alarm/settings", "POST", { gemini_api_key: savedKey }).catch(() => {});
+    }
     if (localStorage.getItem("ez_email")) document.getElementById("ez-email").value = localStorage.getItem("ez_email");
     document.getElementById("live-feed").src = `${API}/api/stream/main`;
-    document.getElementById("follow-photo").src = `${API}/api/follow/latest.jpg`;
-    api("/api/targets").then(d => renderRefs(d.targets || [])).catch(() => {});
-    refreshCaptures();
-    setInterval(refreshCaptures, 4500);
     connectTelemetry();
   </script>
 </body>
