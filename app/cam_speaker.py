@@ -169,3 +169,114 @@ class CameraMicWorker:
 
     def shutdown(self) -> None:
         self._stop.set()
+
+
+def _find_macbook_mic_index() -> str:
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        return "0"
+    try:
+        r = subprocess.run(
+            [ffmpeg, "-f", "avfoundation", "-list_devices", "true", "-i", ""],
+            capture_output=True, text=True, timeout=4,
+        )
+        in_audio = False
+        for line in (r.stderr or "").splitlines():
+            if "AVFoundation audio devices" in line:
+                in_audio = True
+                continue
+            if in_audio and "MacBook" in line and "[" in line:
+                # e.g. [AVFoundation indev @ ...] [2] Micro MacBook Pro
+                idx = line.split("[")[-1].split("]")[0].strip()
+                if idx.isdigit():
+                    return idx
+    except Exception:
+        pass
+    return "0"
+
+
+class MacMicWorker:
+    """Always-on macOS hardware microphone listener (AVFoundation) that responds on the EZVIZ camera speaker."""
+
+    def __init__(self, on_speech: Callable[[bytes], Optional[str]], on_reply: Callable[[str], None]) -> None:
+        self._on_speech = on_speech
+        self._on_reply = on_reply
+        self.enabled: bool = True
+        self.device_idx: str = _find_macbook_mic_index()
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._loop, daemon=True)
+        self._thread.start()
+
+    def _loop(self) -> None:
+        ffmpeg = shutil.which("ffmpeg")
+        if not ffmpeg:
+            return
+        sr = 16000
+        chunk_bytes = sr * 2 // 4  # 0.25s 16-bit mono
+
+        while not self._stop.is_set():
+            if not self.enabled:
+                time.sleep(0.5)
+                continue
+
+            proc = None
+            try:
+                proc = subprocess.Popen(
+                    [
+                        ffmpeg, "-y", "-f", "avfoundation", "-i", f":{self.device_idx}",
+                        "-ar", str(sr), "-ac", "1", "-f", "s16le", "pipe:1",
+                    ],
+                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                )
+                logger.info("Started Mac hardware mic listener (avfoundation :%s)", self.device_idx)
+                speech_buf = bytearray()
+                silent_chunks = 0
+                in_speech = False
+
+                while self.enabled and not self._stop.is_set():
+                    if not proc.stdout:
+                        break
+                    data = proc.stdout.read(chunk_bytes)
+                    if not data:
+                        break
+                    if _SPEAK_LOCK.locked():
+                        speech_buf.clear()
+                        in_speech = False
+                        continue
+
+                    samples = np.frombuffer(data, dtype=np.int16).astype(np.float32)
+                    rms = float(np.sqrt(np.mean(samples * samples))) if samples.size else 0.0
+
+                    if rms > 550.0:
+                        in_speech = True
+                        silent_chunks = 0
+                        speech_buf.extend(data)
+                    elif in_speech:
+                        speech_buf.extend(data)
+                        silent_chunks += 1
+                        if silent_chunks >= 3 or len(speech_buf) > sr * 2 * 7:
+                            if len(speech_buf) >= sr:  # >= 0.5s
+                                wav_io = io.BytesIO()
+                                with wave.open(wav_io, "wb") as wf:
+                                    wf.setnchannels(1)
+                                    wf.setsampwidth(2)
+                                    wf.setframerate(sr)
+                                    wf.writeframes(bytes(speech_buf))
+                                reply = self._on_speech(wav_io.getvalue())
+                                if reply:
+                                    self._on_reply(reply)
+                            speech_buf.clear()
+                            silent_chunks = 0
+                            in_speech = False
+            except Exception as exc:
+                logger.warning("MacMicWorker error: %s", exc)
+                time.sleep(2.0)
+            finally:
+                if proc:
+                    try:
+                        proc.kill()
+                    except Exception:
+                        pass
+
+    def shutdown(self) -> None:
+        self._stop.set()

@@ -14,7 +14,7 @@ from typing import Any, Deque, Dict, List, Optional, Tuple
 import cv2
 import numpy as np
 
-from .cam_speaker import CameraMicWorker, speak_on_ezviz_camera
+from .cam_speaker import MacMicWorker, speak_on_ezviz_camera
 from .capture import AutoCapture
 from .config import AppConfig
 from .ptz import PTZController
@@ -103,10 +103,10 @@ class YoloFollower:
         self._gemini_busy: bool = False
         self.alerts: Deque[Dict[str, Any]] = deque(maxlen=25)
 
-        # Camera built-in mic listener (no PC mic needed)
-        self.cam_mic = CameraMicWorker(
-            lambda: (self.ptz._cloud_client, self.ptz._cloud_serial),
+        # Always-on Mac hardware mic listener -> responds on EZVIZ camera speaker
+        self.mac_mic = MacMicWorker(
             self.handle_camera_audio,
+            self._speak_reply_on_camera,
         )
 
     def add_reference_photo(self, name: str, img_bytes: bytes) -> Tuple[bool, str]:
@@ -171,6 +171,10 @@ class YoloFollower:
         self.target_track_id = None
         self.mode = "EXPLORING"
         self.ptz.stop_motion()
+
+    def _speak_reply_on_camera(self, reply: str) -> None:
+        if self.ptz._cloud_client and self.ptz._cloud_serial:
+            speak_on_ezviz_camera(self.ptz._cloud_client, self.ptz._cloud_serial, reply, lang="en")
 
     def ask_robot_text(self, user_text: str) -> str:
         """Handles a typed or spoken conversation turn with live vision + Google Search grounding."""
@@ -510,7 +514,7 @@ class YoloFollower:
             "target_name": self.target_name,
             "target_track_id": self.target_track_id,
             "roam_enabled": self.roam_enabled,
-            "cam_mic_enabled": self.cam_mic.enabled,
+            "cam_mic_enabled": self.mac_mic.enabled,
             "last_heard": self.last_heard,
             "last_reply": self.last_reply,
             "zoom": round(self.zoom_scale, 2),

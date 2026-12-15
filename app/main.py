@@ -227,7 +227,7 @@ async def alarm_settings(req: AlarmSettingsReq) -> Dict[str, Any]:
     if req.roam_enabled is not None:
         yolo.roam_enabled = req.roam_enabled
     if req.cam_mic_enabled is not None:
-        yolo.cam_mic.enabled = req.cam_mic_enabled
+        yolo.mac_mic.enabled = req.cam_mic_enabled
     if req.gemini_api_key is not None:
         yolo.gemini_api_key = req.gemini_api_key.strip()
         cfg.gemini_api_key = yolo.gemini_api_key
@@ -324,7 +324,7 @@ async def ws_telemetry(ws: WebSocket) -> None:
 
 @app.on_event("shutdown")
 def on_shutdown() -> None:
-    yolo.cam_mic.shutdown()
+    yolo.mac_mic.shutdown()
     yolo.capture.stop()
     engine.shutdown()
     ptz.shutdown()

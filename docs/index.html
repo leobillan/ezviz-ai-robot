@@ -65,7 +65,7 @@
       <span>🤖 EZVIZ AI ROBOT // GEMINI VISION</span>
       <span id="mode-badge" class="badge">EXPLORING</span>
       <span id="fps-badge" class="badge">0 FPS</span>
-      <span id="alarm-badge" class="badge ok">CAMERA MIC: ON</span>
+      <span id="alarm-badge" class="badge ok">MAC MIC: ON</span>
       <span id="ezviz-badge" class="badge">EZVIZ API: Not Logged In</span>
     </div>
     <div style="display:flex;gap:8px;align-items:center;">
@@ -146,15 +146,15 @@
 
       <div class="card">
         <div class="card-h">
-          <span>3. AI Robot Brain &amp; Camera Mic (No PC Mic)</span>
+          <span>3. AI Robot Brain &amp; Mac Hardware Mic</span>
           <button class="primary" onclick="greetRobot()">👋 Gentle Hello</button>
         </div>
         <label style="display:flex;justify-content:space-between;font-size:13px;padding:4px 0;">
-          <span>Move All Around (Explore Like a Robot)</span>
+          <span>Move All Around (Patrol Like a Robot)</span>
           <input id="chk-roam" type="checkbox" checked onchange="pushAlarmSettings()" />
         </label>
         <label style="display:flex;justify-content:space-between;font-size:13px;padding:4px 0;">
-          <span>Listen on Camera Built-in Mic (Say Hello!)</span>
+          <span>Always-On Mac Hardware Mic → Camera Speaker</span>
           <input id="chk-cammic" type="checkbox" checked onchange="pushAlarmSettings()" />
         </label>
         <div class="row" style="margin-top:6px;">
@@ -336,7 +336,7 @@
         eb.className = `badge ${t.ezviz_cloud_connected ? "ok" : ""}`;
 
         const ab = document.getElementById("alarm-badge");
-        ab.textContent = t.cam_mic_enabled ? "CAMERA MIC: ON" : "CAMERA MIC: OFF";
+        ab.textContent = t.cam_mic_enabled ? "MAC MIC: ON" : "MAC MIC: OFF";
         ab.className = `badge ${t.cam_mic_enabled ? "ok" : ""}`;
         if (t.last_reply) {
           document.getElementById("robot-voice-log").textContent = `Heard: "${t.last_heard || '...'}" → Camera said: "${t.last_reply}"`;
