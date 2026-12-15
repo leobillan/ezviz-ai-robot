@@ -39,8 +39,8 @@ def _text_to_gentle_adts(text: str, lang: str = "en") -> List[bytes]:
     gTTS(text=text or "Hello!", lang=lang).write_to_fp(buf)
     # Cute little chirp + pitched-up warm muffled voice (asetrate*1.28, atempo=0.84, lowpass=2400Hz)
     filter_complex = (
-        "aevalsrc='0.35*sin(2*PI*(520+280*t*4)*t)*exp(-4*t)':s=16000:d=0.14[chirp];"
-        "[0:a]aresample=16000,asetrate=16000*1.28,aresample=16000,atempo=0.84,lowpass=f=2400,volume=-3dB[voice];"
+        "aevalsrc='0.12*sin(2*PI*(520+280*t*4)*t)*exp(-4*t)':s=16000:d=0.14[chirp];"
+        "[0:a]aresample=16000,asetrate=16000*1.28,aresample=16000,atempo=0.84,lowpass=f=2400,volume=-14dB[voice];"
         "[chirp][voice]concat=n=2:v=0:a=1[out]"
     )
     proc = subprocess.run(
