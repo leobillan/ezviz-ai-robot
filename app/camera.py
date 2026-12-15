@@ -254,7 +254,10 @@ class VideoEngine:
                     if self._stop_flag.is_set() or self._restart_flag.is_set() or self.cfg.source_mode != "ezviz_cloud":
                         break
                     r = parse_rtp_packet(pkt.body)
-                    if not r or r.payload_type != 96:
+                    if not r:
+                        continue
+                    if r.payload_type != 96:
+                        self.yolo.cam_mic.push_rtp_packet(r)
                         continue
                     if dep is None:
                         codec = detect_rtp_video_codec([r]) or "h264"

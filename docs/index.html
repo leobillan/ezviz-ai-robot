@@ -119,18 +119,20 @@
 
     <section class="card">
       <div class="card-h">
-        <span>Talk to EMO (Mac Hardware Mic → Camera Speaker + Web Search)</span>
+        <span>Talk to EMO (Camera Mic → Camera Speaker + Follow Me)</span>
         <label style="font-size:12px;text-transform:none;display:flex;gap:12px;">
           <span><input id="chk-roam" type="checkbox" checked onchange="saveSettings()" /> Patrol Around</span>
-          <span><input id="chk-mic" type="checkbox" checked onchange="saveSettings()" /> Mac Mic</span>
+          <span><input id="chk-follow" type="checkbox" checked onchange="saveSettings()" /> Follow Me</span>
+          <span><input id="chk-mic" type="checkbox" checked onchange="saveSettings()" /> Camera Mic</span>
         </label>
       </div>
       <div id="chat-log" class="chat-log">
-        <div class="msg bot">Hi! Talk into your Mac mic or type below — I see through the camera, search the web, and reply gently out of the camera speaker!</div>
+        <div class="msg bot">Hi! Talk to the EZVIZ camera mic (try "Look at me!") or type below — I'll search for you, ask "Is there anyone here?", and follow you!</div>
       </div>
       <div class="row">
         <button id="btn-mic" onclick="toggleBrowserMic()">🎙️ Browser Mic (Exact Words)</button>
-        <input id="ask-input" type="text" placeholder="Ask anything (e.g. Is my light on? / What do you see? / Weather?)" style="flex:1;" onkeydown="if(event.key==='Enter')askRobot()" />
+        <button onclick="searchForMe()">🔍 Look For Me</button>
+        <input id="ask-input" type="text" placeholder="Ask anything (e.g. Look at me / Is my light on? / What do you see?)" style="flex:1;" onkeydown="if(event.key==='Enter')askRobot()" />
         <button class="primary" onclick="askRobot()">Ask EMO</button>
       </div>
     </section>
@@ -173,8 +175,13 @@
     function saveSettings() {
       api("/api/alarm/settings", "POST", {
         roam_enabled: document.getElementById("chk-roam").checked,
+        follow_enabled: document.getElementById("chk-follow").checked,
         cam_mic_enabled: document.getElementById("chk-mic").checked
       });
+    }
+
+    async function searchForMe() {
+      await api("/api/robot/search", "POST");
     }
 
     async function ezvizLogin() {
@@ -237,7 +244,7 @@
         const t = JSON.parse(ev.data);
         document.getElementById("mode-badge").textContent = t.mode || "CHILLING";
         document.getElementById("fps-badge").textContent = `${t.fps || 0} FPS`;
-        document.getElementById("mic-badge").textContent = t.cam_mic_enabled ? "MAC MIC: ON" : "MAC MIC: OFF";
+        document.getElementById("mic-badge").textContent = t.cam_mic_enabled ? "CAM MIC: ON" : "CAM MIC: OFF";
         document.getElementById("mic-badge").className = `badge ${t.cam_mic_enabled ? "ok" : ""}`;
         document.getElementById("api-badge").textContent = t.has_gemini_key ? "API Key: Saved ✅" : "API Key: Missing";
         document.getElementById("api-badge").className = `badge ${t.has_gemini_key ? "ok" : ""}`;

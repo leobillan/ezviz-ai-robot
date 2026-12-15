@@ -47,6 +47,7 @@ class EzvizLoginReq(BaseModel):
 
 class RobotSettingsReq(BaseModel):
     roam_enabled: Optional[bool] = None
+    follow_enabled: Optional[bool] = None
     cam_mic_enabled: Optional[bool] = None
     gemini_api_key: Optional[str] = None
 
@@ -73,7 +74,8 @@ async def get_config() -> Dict[str, Any]:
         "ezviz_cloud_email": cfg.ezviz_cloud_email,
         "ezviz_device_serial": cfg.ezviz_device_serial,
         "roam_enabled": yolo.roam_enabled,
-        "cam_mic_enabled": yolo.mac_mic.enabled,
+        "follow_enabled": yolo.follow_enabled,
+        "cam_mic_enabled": yolo.cam_mic.enabled,
     }
 
 
@@ -116,8 +118,10 @@ async def robot_settings(req: RobotSettingsReq) -> Dict[str, Any]:
     global cfg
     if req.roam_enabled is not None:
         yolo.roam_enabled = req.roam_enabled
+    if req.follow_enabled is not None:
+        yolo.follow_enabled = req.follow_enabled
     if req.cam_mic_enabled is not None:
-        yolo.mac_mic.enabled = req.cam_mic_enabled
+        yolo.cam_mic.enabled = req.cam_mic_enabled
     if req.gemini_api_key is not None and req.gemini_api_key.strip():
         yolo.gemini_api_key = req.gemini_api_key.strip()
         cfg.gemini_api_key = yolo.gemini_api_key
@@ -139,6 +143,15 @@ async def robot_greet() -> Dict[str, Any]:
     if ptz._cloud_client and ptz._cloud_serial:
         await asyncio.to_thread(speak_on_ezviz_camera, ptz._cloud_client, ptz._cloud_serial, "Hello! Nice to see you!")
     return {"ok": True}
+
+
+@app.post("/api/robot/search")
+async def robot_search() -> Dict[str, Any]:
+    reply = await asyncio.to_thread(yolo.start_search_for_me)
+    if ptz._cloud_client and ptz._cloud_serial:
+        from .cam_speaker import speak_on_ezviz_camera
+        asyncio.create_task(asyncio.to_thread(speak_on_ezviz_camera, ptz._cloud_client, ptz._cloud_serial, reply))
+    return {"ok": True, "reply": reply}
 
 
 @app.post("/api/ptz/nudge")
@@ -182,6 +195,7 @@ async def ws_telemetry(ws: WebSocket) -> None:
 
 @app.on_event("shutdown")
 def on_shutdown() -> None:
+    yolo.cam_mic.shutdown()
     yolo.mac_mic.shutdown()
     engine.shutdown()
     ptz.shutdown()

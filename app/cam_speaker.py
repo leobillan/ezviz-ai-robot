@@ -109,6 +109,140 @@ def speak_on_ezviz_camera(client, serial: str, text: str, lang: str = "en", **_k
         _SPEAK_LOCK.release()
 
 
+def _decode_g711_to_pcm16(raw_bytes: bytes, codec: str = "mulaw", in_rate: int = 8000) -> np.ndarray:
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg or not raw_bytes:
+        return np.array([], dtype=np.int16)
+    proc = subprocess.run(
+        [ffmpeg, "-y", "-f", codec, "-ar", str(in_rate), "-ac", "1", "-i", "pipe:0", "-ar", "16000", "-ac", "1", "-f", "s16le", "pipe:1"],
+        input=raw_bytes,
+        capture_output=True,
+        timeout=6,
+    )
+    if proc.returncode != 0 or not proc.stdout:
+        return np.array([], dtype=np.int16)
+    return np.frombuffer(proc.stdout, dtype=np.int16)
+
+
+class StreamAudioMicWorker:
+    """Listens to the EZVIZ camera's built-in microphone via live open_stream RTP audio packets."""
+
+    def __init__(self, on_speech: Callable[[bytes], Optional[str]], on_reply: Callable[[str], None]) -> None:
+        self._on_speech = on_speech
+        self._on_reply = on_reply
+        self.enabled: bool = True
+        self.media_key: str = ""
+        self._stop = threading.Event()
+        self._lock = threading.Lock()
+        self._rtp_queue: List[object] = []
+        self._logged_pt: bool = False
+        self._thread = threading.Thread(target=self._loop, daemon=True)
+        self._thread.start()
+
+    def push_rtp_packet(self, rtp_pkt: object) -> None:
+        if not self.enabled or self._stop.is_set():
+            return
+        with self._lock:
+            if len(self._rtp_queue) < 400:
+                self._rtp_queue.append(rtp_pkt)
+
+    def _decode_batch(self, pkts: List[object]) -> np.ndarray:
+        if not pkts:
+            return np.array([], dtype=np.int16)
+        from pyezvizapi.streaming.media.rtp import decrypt_idmx_aac_packets
+
+        if not self._logged_pt:
+            pts = sorted({getattr(p, "payload_type", -1) for p in pkts})
+            logger.info("Camera Mic RTP audio payload types seen: %s (first len=%d)", pts, len(getattr(pkts[0], "payload", b"")))
+            self._logged_pt = True
+
+        # 1. Try IDMX AAC (clear first, then with media_key if provided)
+        for decrypt_flag in ((False, True) if self.media_key else (False,)):
+            try:
+                aac = decrypt_idmx_aac_packets(
+                    pkts,
+                    media_key=self.media_key,
+                    audio_metadata=(16000, 1),
+                    require_contiguous=False,
+                    decrypt_audio=decrypt_flag,
+                    allow_timestamp_jitter=True,
+                    preserve_clear_timestamps=not decrypt_flag,
+                )
+                if aac and aac.adts:
+                    pcm = _decode_adts_to_pcm16(aac.adts)
+                    if pcm.size > 0:
+                        return pcm
+            except Exception:
+                pass
+
+        # 2. Try raw ADTS/AAC payloads or G.711 PCMU (pt=0) / PCMA (pt=8)
+        pt0 = getattr(pkts[0], "payload_type", -1)
+        raw = b"".join(getattr(p, "payload", b"") for p in pkts)
+        if not raw:
+            return np.array([], dtype=np.int16)
+        if pt0 == 0:
+            return _decode_g711_to_pcm16(raw, codec="mulaw", in_rate=8000)
+        if pt0 == 8:
+            return _decode_g711_to_pcm16(raw, codec="alaw", in_rate=8000)
+        if raw[:2] in (b"\xff\xf1", b"\xff\xf9"):
+            return _decode_adts_to_pcm16(raw)
+        return np.array([], dtype=np.int16)
+
+    def _loop(self) -> None:
+        sr = 16000
+        speech_pcm: List[np.ndarray] = []
+        silent_windows = 0
+        in_speech = False
+
+        while not self._stop.is_set():
+            time.sleep(0.32)
+            with self._lock:
+                if not self._rtp_queue:
+                    continue
+                batch = self._rtp_queue[:]
+                self._rtp_queue.clear()
+
+            if not self.enabled or _SPEAK_LOCK.locked() or time.monotonic() < _SPEAK_COOLDOWN_UNTIL:
+                speech_pcm.clear()
+                silent_windows = 0
+                in_speech = False
+                continue
+
+            pcm = self._decode_batch(batch)
+            if pcm.size == 0:
+                continue
+
+            rms = float(np.sqrt(np.mean(pcm.astype(np.float32) ** 2)))
+            if rms > 380.0:
+                in_speech = True
+                silent_windows = 0
+                speech_pcm.append(pcm)
+            elif in_speech:
+                speech_pcm.append(pcm)
+                silent_windows += 1
+                if silent_windows >= 2 or len(speech_pcm) >= 14:
+                    full_pcm = np.concatenate(speech_pcm)
+                    speech_pcm.clear()
+                    silent_windows = 0
+                    in_speech = False
+                    if full_pcm.size >= 6400:  # >= 0.4s
+                        overall_rms = float(np.sqrt(np.mean(full_pcm.astype(np.float32) ** 2)))
+                        if overall_rms > 260.0:
+                            logger.info("CameraMic captured %d samples speech (rms=%.0f)", full_pcm.size, overall_rms)
+                            wav_io = io.BytesIO()
+                            with wave.open(wav_io, "wb") as wf:
+                                wf.setnchannels(1)
+                                wf.setsampwidth(2)
+                                wf.setframerate(sr)
+                                wf.writeframes(full_pcm.tobytes())
+                            reply = self._on_speech(wav_io.getvalue())
+                            if reply:
+                                self._on_reply(reply)
+
+    def shutdown(self) -> None:
+        self._stop.set()
+
+
 class CameraMicWorker:
     """Continuously listens to the EZVIZ camera's built-in mic (no PC mic) and replies on the camera speaker."""
 

@@ -12,15 +12,29 @@ from typing import Any, Deque, Dict, List, Optional, Tuple
 import cv2
 import numpy as np
 
-from .cam_speaker import MacMicWorker, speak_on_ezviz_camera
+from .cam_speaker import MacMicWorker, StreamAudioMicWorker, speak_on_ezviz_camera
 from .config import AppConfig
 from .ptz import PTZController
 
 logger = logging.getLogger("ezviz.emo")
 
 
+def _transcribe_wav_google(wav_bytes: bytes) -> str:
+    """Best-effort free SpeechRecognition transcript for camera mic fallback."""
+    try:
+        import io
+        import speech_recognition as sr
+
+        rec = sr.Recognizer()
+        with sr.AudioFile(io.BytesIO(wav_bytes)) as src:
+            audio = rec.record(src)
+        return (rec.recognize_google(audio) or "").strip()
+    except Exception:
+        return ""
+
+
 class YoloFollower:
-    """Playful EMO-style AI Robot powered by Gemini Vision + Google Search + Mac Mic -> Camera Speaker."""
+    """Playful EMO-style AI Robot powered by Camera Mic + YOLOv8 Follow + Gemini/Moondream Vision."""
 
     def __init__(self, cfg: AppConfig, ptz: PTZController) -> None:
         self.cfg = cfg
@@ -33,8 +47,18 @@ class YoloFollower:
         self._fps: float = 0.0
 
         self.roam_enabled: bool = True
+        self.follow_enabled: bool = True
+        self.searching: bool = False
         self._last_roam_ts: float = 0.0
         self._roam_idx: int = 0
+        self._search_idx: int = 0
+        self._last_search_ts: float = 0.0
+        self._last_anyone_here_ts: float = 0.0
+        self._last_found_speak_ts: float = 0.0
+        self._last_track_nudge_ts: float = 0.0
+        self._last_yolo_ts: float = 0.0
+        self._person_box: Optional[Tuple[float, float, float, float]] = None
+        self._person_seen_ts: float = 0.0
         self._last_person_greet_ts: float = 0.0
         self._last_motion_react_ts: float = 0.0
         self._last_voice_ts: float = 0.0
@@ -50,11 +74,27 @@ class YoloFollower:
         self._gemini_busy: bool = False
         self.chat_log: Deque[Dict[str, str]] = deque(maxlen=12)
 
-        # Always-on Mac hardware mic -> responds gently on EZVIZ camera speaker
+        self._yolo = None
+        try:
+            from ultralytics import YOLO
+
+            if os.path.exists("yolov8n.pt"):
+                self._yolo = YOLO("yolov8n.pt")
+                logger.info("Loaded local yolov8n.pt for person search & following")
+        except Exception as exc:
+            logger.warning("YOLO load skipped: %s", exc)
+
+        # EZVIZ Camera built-in microphone (via open_stream RTP audio) -> Camera Speaker
+        self.cam_mic = StreamAudioMicWorker(
+            self.handle_camera_audio,
+            self._speak_reply_on_camera,
+        )
+        # Keep MacMicWorker disabled by default since user requested Camera Mic
         self.mac_mic = MacMicWorker(
             self.handle_camera_audio,
             self._speak_reply_on_camera,
         )
+        self.mac_mic.enabled = False
 
     def _speak_reply_on_camera(self, reply: str) -> None:
         self.mood = "speaking"
@@ -125,10 +165,59 @@ class YoloFollower:
         except Exception:
             return "Hello! Nice to see you!"
 
+    def _speak_async(self, text: str) -> None:
+        threading.Thread(target=self._speak_reply_on_camera, args=(text,), daemon=True).start()
+
+    def start_search_for_me(self) -> str:
+        self.searching = True
+        self.follow_enabled = True
+        self.mood = "curious"
+        self._last_search_ts = 0.0
+        self._last_anyone_here_ts = time.monotonic()
+        if (time.monotonic() - self._person_seen_ts) < 1.2 and self._person_box is not None:
+            self.searching = False
+            self.mode = "FOLLOWING"
+            self.mood = "excited"
+            self.ptz.perform_gesture("wave")
+            return "Oh, there you are! I see you!"
+        self.mode = "SEARCHING"
+        self.ptz.perform_gesture("look_left")
+        return "Okay, looking around for you! Is there anyone here?"
+
+    def stop_following(self) -> str:
+        self.searching = False
+        self.follow_enabled = False
+        self.mode = "CHILLING"
+        self.mood = "happy"
+        return "Okay, I will rest right here!"
+
+    def _handle_voice_intent(self, text: str) -> Optional[str]:
+        low = (text or "").lower().strip()
+        if not low:
+            return None
+        if any(p in low for p in ("stop follow", "stop look", "stay still", "stop search")):
+            return self.stop_following()
+        if any(p in low for p in ("look at me", "look for me", "find me", "where am i", "look here", "follow me", "can you see me", "see me")):
+            return self.start_search_for_me()
+        return None
+
     def ask_robot_text(self, user_text: str) -> str:
+        intent_reply = self._handle_voice_intent(user_text)
+        if intent_reply:
+            self.last_heard = user_text
+            self.last_reply = intent_reply
+            self.chat_log.append({"user": user_text, "bot": intent_reply})
+            self._speak_reply_on_camera(intent_reply)
+            return intent_reply
+
         key = (self.gemini_api_key or os.environ.get("GEMINI_API_KEY", "")).strip()
         if not key:
-            return "Please enter and save your Gemini API key!"
+            reply = self._ask_ollama_fallback(user_text)
+            self.last_heard = user_text
+            self.last_reply = reply
+            self.chat_log.append({"user": user_text, "bot": reply})
+            self._speak_reply_on_camera(reply)
+            return reply
         try:
             from google import genai
             from google.genai import types
@@ -175,12 +264,28 @@ class YoloFollower:
             return reply
 
     def handle_camera_audio(self, wav_bytes: bytes) -> Optional[str]:
-        if time.monotonic() - self._last_voice_ts < 4.0:
+        if time.monotonic() - self._last_voice_ts < 3.5:
             return None
         self._last_voice_ts = time.monotonic()
+
+        heard_text = _transcribe_wav_google(wav_bytes)
+        if heard_text:
+            logger.info("CameraMic transcribed: %s", heard_text)
+            intent_reply = self._handle_voice_intent(heard_text)
+            if intent_reply:
+                self.last_heard = heard_text
+                self.last_reply = intent_reply
+                self.chat_log.append({"user": f"🎤 {heard_text}", "bot": intent_reply})
+                return intent_reply
+
         key = (self.gemini_api_key or os.environ.get("GEMINI_API_KEY", "")).strip()
         if not key:
-            return self._ask_ollama_fallback("The user just spoke to you! Say hello warmly.")
+            prompt = heard_text or "The user just spoke to you! Say hello warmly."
+            reply = self._ask_ollama_fallback(prompt)
+            self.last_heard = heard_text or "(Camera Mic)"
+            self.last_reply = reply
+            self.chat_log.append({"user": f"🎤 {self.last_heard}", "bot": reply})
+            return reply
         try:
             from google import genai
             from google.genai import types
@@ -188,8 +293,9 @@ class YoloFollower:
             self.mood = "listening"
             client = genai.Client(api_key=key)
             contents: List[Any] = [
-                "You are EMO, a cute, playful little AI camera robot. Listen to this audio from the Mac mic. "
+                "You are EMO, a cute, playful little AI camera robot. Listen to this audio from the camera mic. "
                 "If it is only background noise or silence, reply with exactly: [SILENCE]. "
+                "If the user asks you to look at them, find them, or follow them, include [SEARCH] at the end. "
                 "Otherwise respond playfully and gently in 1-2 short spoken sentences (use your camera vision if they ask what you see or about lights/windows, or Google Search for facts). "
                 "Include [WAVE] or [NOD] or [CURIOUS] at the end.",
                 types.Part.from_bytes(data=wav_bytes, mime_type="audio/wav"),
@@ -215,22 +321,28 @@ class YoloFollower:
                 self.mood = "happy"
                 return None
 
+            want_search = "[SEARCH]" in reply.upper()
             move = "wave" if "[WAVE]" in reply.upper() else ("curious" if "[CURIOUS]" in reply.upper() else "nod")
-            for tag in ("[WAVE]", "[NOD]", "[CURIOUS]", "[wave]", "[nod]", "[curious]"):
+            for tag in ("[WAVE]", "[NOD]", "[CURIOUS]", "[SEARCH]", "[wave]", "[nod]", "[curious]", "[search]"):
                 reply = reply.replace(tag, "")
             reply = reply.strip()
 
-            self.last_heard = "(Mac Mic)"
+            if want_search:
+                reply = self.start_search_for_me()
+            else:
+                self.ptz.perform_gesture(move)
+
+            self.last_heard = heard_text or "(Camera Mic)"
             self.last_reply = reply
-            self.chat_log.append({"user": "🎤 Voice", "bot": reply})
-            self.ptz.perform_gesture(move)
+            self.chat_log.append({"user": f"🎤 {self.last_heard}", "bot": reply})
             return reply
         except Exception as exc:
             logger.warning("Gemini voice error (falling back to Ollama): %s", str(exc)[:80])
-            reply = self._ask_ollama_fallback("The user just spoke to you! Greet them playfully.")
-            self.last_heard = "(Mac Mic)"
+            prompt = heard_text or "The user just spoke to you! Greet them playfully."
+            reply = self._ask_ollama_fallback(prompt)
+            self.last_heard = heard_text or "(Camera Mic)"
             self.last_reply = reply
-            self.chat_log.append({"user": "🎤 Voice", "bot": reply})
+            self.chat_log.append({"user": f"🎤 {self.last_heard}", "bot": reply})
             self.ptz.perform_gesture("wave")
             return reply
 
@@ -303,37 +415,99 @@ class YoloFollower:
         with self._lock:
             self._latest_frame = frame.copy()
 
-        # Instant local motion reaction (0 API calls) -> eyes perk up & wave/greet when you move
         small = cv2.resize(frame, (320, 180))
-        gray = cv2.GaussianBlur(cv2.cvtColor(small, cv2.COLOR_BGR2GRAY), (15, 15), 0)
-        if self._prev_gray is not None and (now - self._last_motion_react_ts > 9.0):
-            diff = cv2.absdiff(self._prev_gray, gray)
-            _, thresh = cv2.threshold(diff, 28, 255, cv2.THRESH_BINARY)
-            motion_pct = float(np.count_nonzero(thresh)) / thresh.size
-            if 0.015 < motion_pct < 0.45 and not self.ptz.current_velocity()[0]:
-                self._last_motion_react_ts = now
+        # Lightweight local YOLOv8n person detection for "Look at me" search & smooth following
+        if self._yolo is not None and (now - self._last_yolo_ts >= 0.25):
+            self._last_yolo_ts = now
+            try:
+                res = self._yolo(small, classes=[0], conf=0.42, imgsz=320, verbose=False)
+                best_box = None
+                best_area = 0.0
+                if res and len(res[0].boxes) > 0:
+                    sh, sw = small.shape[:2]
+                    for b in res[0].boxes:
+                        x1, y1, x2, y2 = b.xyxy[0].tolist()
+                        area = max(0.0, (x2 - x1) * (y2 - y1))
+                        if area > best_area:
+                            best_area = area
+                            best_box = (((x1 + x2) * 0.5) / sw, ((y1 + y2) * 0.5) / sh, (x2 - x1) / sw, (y2 - y1) / sh)
+                if best_box is not None:
+                    self._person_box = best_box
+                    self._person_seen_ts = now
+            except Exception as exc:
+                logger.debug("YOLO step err: %s", exc)
+
+        person_visible = (self._person_box is not None) and ((now - self._person_seen_ts) < 0.9)
+
+        if person_visible and (self.searching or self.follow_enabled):
+            if self.searching:
+                self.searching = False
                 self.mood = "excited"
-                self.ptz.perform_gesture("wave")
-        self._prev_gray = gray
+                if now - self._last_found_speak_ts > 8.0:
+                    self._last_found_speak_ts = now
+                    msg = "Oh, there you are! I see you!"
+                    self.last_reply = msg
+                    self._speak_async(msg)
+            self.mode = "FOLLOWING"
+            cx, cy, _, _ = self._person_box
+            err_x = cx - 0.5
+            err_y = cy - 0.45
+            if (now - self._last_track_nudge_ts >= 0.7) and (abs(err_x) > 0.12 or abs(err_y) > 0.14):
+                self._last_track_nudge_ts = now
+                pan_spd = max(-0.55, min(0.55, err_x * 1.1)) if abs(err_x) > 0.12 else 0.0
+                tilt_spd = max(-0.45, min(0.45, -err_y * 1.0)) if abs(err_y) > 0.14 else 0.0
+                self.ptz.nudge(pan_spd, tilt_spd, 0.25)
+        elif self.searching:
+            self.mode = "SEARCHING"
+            self.mood = "curious"
+            if now - self._last_search_ts >= 2.4:
+                self._last_search_ts = now
+                sweep_moves = ["look_left", "look_left", "curious", "look_right", "look_right", "nod"]
+                mv = sweep_moves[self._search_idx % len(sweep_moves)]
+                self._search_idx += 1
+                self.ptz.perform_gesture(mv)
+            if now - self._last_anyone_here_ts >= 7.5:
+                self._last_anyone_here_ts = now
+                q = "Is there anyone here?"
+                self.last_reply = q
+                self._speak_async(q)
+        else:
+            # Instant local motion reaction (0 API calls) -> eyes perk up & wave when you move
+            gray = cv2.GaussianBlur(cv2.cvtColor(small, cv2.COLOR_BGR2GRAY), (15, 15), 0)
+            if self._prev_gray is not None and (now - self._last_motion_react_ts > 9.0):
+                diff = cv2.absdiff(self._prev_gray, gray)
+                _, thresh = cv2.threshold(diff, 28, 255, cv2.THRESH_BINARY)
+                motion_pct = float(np.count_nonzero(thresh)) / thresh.size
+                if 0.015 < motion_pct < 0.45 and not self.ptz.current_velocity()[0]:
+                    self._last_motion_react_ts = now
+                    self.mood = "excited"
+                    self.ptz.perform_gesture("wave")
+            self._prev_gray = gray
 
-        self._trigger_gemini_glance(frame)
-
-        if self.roam_enabled and (now - self._last_roam_ts >= 5.5):
-            self._last_roam_ts = now
-            roam_moves = ["look_left", "curious", "look_right", "nod"]
-            mv = roam_moves[self._roam_idx % len(roam_moves)]
-            self._roam_idx += 1
-            self.ptz.perform_gesture(mv)
-            self.mode = "EXPLORING"
-        elif not self.roam_enabled:
-            self.mode = "CHILLING"
+            if self.roam_enabled and (now - self._last_roam_ts >= 5.5):
+                self._last_roam_ts = now
+                roam_moves = ["look_left", "curious", "look_right", "nod"]
+                mv = roam_moves[self._roam_idx % len(roam_moves)]
+                self._roam_idx += 1
+                self.ptz.perform_gesture(mv)
+                self.mode = "EXPLORING"
+                if (now - self._person_seen_ts > 20.0) and (now - self._last_anyone_here_ts >= 22.0):
+                    self._last_anyone_here_ts = now
+                    q = "Is there anyone here?"
+                    self.last_reply = q
+                    self._speak_async(q)
+            elif not self.roam_enabled:
+                self.mode = "CHILLING"
 
         return frame, frame, {
             "mode": self.mode,
             "mood": self.mood,
             "fps": round(self._fps, 1),
             "roam_enabled": self.roam_enabled,
-            "cam_mic_enabled": self.mac_mic.enabled,
+            "follow_enabled": self.follow_enabled,
+            "searching": self.searching,
+            "person_detected": person_visible,
+            "cam_mic_enabled": self.cam_mic.enabled,
             "has_gemini_key": bool((self.gemini_api_key or "").strip()),
             "last_heard": self.last_heard,
             "last_reply": self.last_reply,
