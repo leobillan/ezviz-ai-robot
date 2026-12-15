@@ -37,6 +37,7 @@ class YoloFollower:
         self._roam_idx: int = 0
         self._last_person_greet_ts: float = 0.0
         self._last_motion_react_ts: float = 0.0
+        self._last_voice_ts: float = 0.0
         self._prev_gray: Optional[np.ndarray] = None
         self._had_person: bool = False
 
@@ -60,6 +61,32 @@ class YoloFollower:
         if self.ptz._cloud_client and self.ptz._cloud_serial:
             speak_on_ezviz_camera(self.ptz._cloud_client, self.ptz._cloud_serial, reply, lang="en")
         self.mood = "happy"
+
+    def _ask_ollama_fallback(self, prompt_text: str) -> str:
+        import requests
+
+        try:
+            r = requests.post(
+                "http://127.0.0.1:11434/api/chat",
+                json={
+                    "model": "llama3.2:latest",
+                    "messages": [
+                        {
+                            "role": "system",
+                            "content": f"You are EMO, a cute playful little AI desk robot. What you currently see: {self.ai_summary}. Reply in 1-2 short, warm spoken sentences.",
+                        },
+                        {"role": "user", "content": prompt_text},
+                    ],
+                    "stream": False,
+                    "keep_alive": "30m",
+                    "options": {"num_predict": 60, "temperature": 0.7},
+                },
+                timeout=6,
+            )
+            r.raise_for_status()
+            return (r.json().get("message", {}).get("content") or "").strip() or "Hello! I'm right here!"
+        except Exception:
+            return "Hello! Nice to see you!"
 
     def ask_robot_text(self, user_text: str) -> str:
         key = (self.gemini_api_key or os.environ.get("GEMINI_API_KEY", "")).strip()
@@ -101,13 +128,22 @@ class YoloFollower:
             self._speak_reply_on_camera(reply)
             return reply
         except Exception as exc:
-            self.mood = "happy"
-            return f"Oops: {str(exc)[:80]}"
+            logger.warning("Gemini ask fallback to Ollama: %s", str(exc)[:80])
+            reply = self._ask_ollama_fallback(user_text)
+            self.last_heard = user_text
+            self.last_reply = reply
+            self.chat_log.append({"user": user_text, "bot": reply})
+            self.ptz.perform_gesture("nod")
+            self._speak_reply_on_camera(reply)
+            return reply
 
     def handle_camera_audio(self, wav_bytes: bytes) -> Optional[str]:
+        if time.monotonic() - self._last_voice_ts < 4.0:
+            return None
+        self._last_voice_ts = time.monotonic()
         key = (self.gemini_api_key or os.environ.get("GEMINI_API_KEY", "")).strip()
         if not key:
-            return None
+            return self._ask_ollama_fallback("The user just spoke to you! Say hello warmly.")
         try:
             from google import genai
             from google.genai import types
@@ -153,9 +189,13 @@ class YoloFollower:
             self.ptz.perform_gesture(move)
             return reply
         except Exception as exc:
-            logger.warning("Gemini voice error: %s", exc)
-            self.mood = "happy"
-            return None
+            logger.warning("Gemini voice error (falling back to Ollama): %s", str(exc)[:80])
+            reply = self._ask_ollama_fallback("The user just spoke to you! Greet them playfully.")
+            self.last_heard = "(Mac Mic)"
+            self.last_reply = reply
+            self.chat_log.append({"user": "🎤 Voice", "bot": reply})
+            self.ptz.perform_gesture("wave")
+            return reply
 
     def _trigger_gemini_glance(self, frame: np.ndarray) -> None:
         key = (self.gemini_api_key or os.environ.get("GEMINI_API_KEY", "")).strip()
