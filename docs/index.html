@@ -129,6 +129,7 @@
         <div class="msg bot">Hi! Talk into your Mac mic or type below — I see through the camera, search the web, and reply gently out of the camera speaker!</div>
       </div>
       <div class="row">
+        <button id="btn-mic" onclick="toggleBrowserMic()">🎙️ Browser Mic (Exact Words)</button>
         <input id="ask-input" type="text" placeholder="Ask anything (e.g. Is my light on? / What do you see? / Weather?)" style="flex:1;" onkeydown="if(event.key==='Enter')askRobot()" />
         <button class="primary" onclick="askRobot()">Ask EMO</button>
       </div>
@@ -194,6 +195,27 @@
       if (!text) return;
       inp.value = "";
       await api("/api/robot/ask", "POST", { text });
+    }
+
+    let sr = null, srOn = false;
+    function toggleBrowserMic() {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      const btn = document.getElementById("btn-mic");
+      if (!SR) return alert("Use Chrome or Safari for SpeechRecognition");
+      if (srOn) { srOn = false; if (sr) sr.stop(); btn.textContent = "🎙️ Browser Mic (Exact Words)"; return; }
+      srOn = true;
+      btn.textContent = "👂 Listening (Exact Words)...";
+      sr = new SR();
+      sr.continuous = true; sr.interimResults = false; sr.lang = "en-US";
+      sr.onresult = (e) => {
+        const last = e.results[e.results.length - 1];
+        if (last && last.isFinal) {
+          const txt = last[0].transcript.trim();
+          if (txt) api("/api/robot/ask", "POST", { text: txt });
+        }
+      };
+      sr.onend = () => { if (srOn) { try { sr.start(); } catch (_) {} } };
+      sr.start();
     }
 
     function renderChat(items) {

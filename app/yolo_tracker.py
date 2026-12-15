@@ -202,9 +202,8 @@ class YoloFollower:
         if not key:
             self.ai_summary = "Save your Gemini API key below to wake EMO up!"
             return
-        # Gentle 45s glance interval so we NEVER hit 429 rate limits and keep quota free for voice!
-        if self._gemini_busy or (time.monotonic() - self._last_gemini_ts < 45.0):
-            return
+        # Only call Gemini on voice/ask/wave — never waste quota on idle background polling!
+        return
 
         self._gemini_busy = True
         self._last_gemini_ts = time.monotonic()
