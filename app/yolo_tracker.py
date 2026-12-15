@@ -85,7 +85,7 @@ class YoloFollower:
                     contents.append(types.Part.from_bytes(data=buf.tobytes(), mime_type="image/jpeg"))
 
             resp = client.models.generate_content(
-                model="gemini-3.5-flash-lite",
+                model="gemini-3.1-flash-lite",
                 contents=contents,
                 config=types.GenerateContentConfig(
                     tools=[types.Tool(google_search=types.GoogleSearch())],
@@ -129,7 +129,7 @@ class YoloFollower:
                     contents.append(types.Part.from_bytes(data=buf.tobytes(), mime_type="image/jpeg"))
 
             resp = client.models.generate_content(
-                model="gemini-3.5-flash-lite",
+                model="gemini-3.1-flash-lite",
                 contents=contents,
                 config=types.GenerateContentConfig(
                     tools=[types.Tool(google_search=types.GoogleSearch())],
@@ -162,8 +162,8 @@ class YoloFollower:
         if not key:
             self.ai_summary = "Save your Gemini API key below to wake EMO up!"
             return
-        # Gentle 15s glance interval so we NEVER hit 429 rate limits and keep quota free for voice!
-        if self._gemini_busy or (time.monotonic() - self._last_gemini_ts < 15.0):
+        # Gentle 45s glance interval so we NEVER hit 429 rate limits and keep quota free for voice!
+        if self._gemini_busy or (time.monotonic() - self._last_gemini_ts < 45.0):
             return
 
         self._gemini_busy = True
@@ -184,7 +184,7 @@ class YoloFollower:
                     'Return ONLY JSON: {"person_seen":true|false,"waving":true|false,"summary":"1 playful short sentence of what you see"}.'
                 )
                 resp = client.models.generate_content(
-                    model="gemini-3.5-flash-lite",
+                    model="gemini-3.1-flash-lite",
                     contents=[prompt, types.Part.from_bytes(data=buf.tobytes(), mime_type="image/jpeg")],
                     config=types.GenerateContentConfig(response_mime_type="application/json", max_output_tokens=110, temperature=0.3),
                 )
@@ -238,8 +238,6 @@ class YoloFollower:
                 self._last_motion_react_ts = now
                 self.mood = "excited"
                 self.ptz.perform_gesture("wave")
-                # Force an immediate Gemini vision check to see if waving
-                self._last_gemini_ts = 0.0
         self._prev_gray = gray
 
         self._trigger_gemini_glance(frame)
