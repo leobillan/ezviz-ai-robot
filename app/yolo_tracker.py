@@ -92,8 +92,9 @@ class YoloFollower:
         self.auto_follow: bool = True
         self.follow_speed: float = 0.9
         self.deadzone: float = 0.05
-        self.digital_zoom: float = 2.4
+        self.digital_zoom: float = 3.6
         self.main_zoom: float = 1.0
+        self.road_scan_enabled: bool = True
         self.zoom_cx: float = 0.5
         self.zoom_cy: float = 0.5
         self.zoom_scale: float = 1.0
@@ -330,65 +331,87 @@ class YoloFollower:
 
         h, w = frame.shape[:2]
         model = self._ensure_model()
-        res = model.track(frame, persist=True, tracker="bytetrack.yaml", classes=[0], conf=0.38, verbose=False)
+        res = model.track(frame, persist=True, tracker="bytetrack.yaml", classes=[0], conf=0.30, imgsz=960, verbose=False)
+
+        raw_dets: List[Tuple[int, int, int, int, float, int]] = []
+        if res and res[0].boxes is not None and len(res[0].boxes) > 0:
+            xyxy = res[0].boxes.xyxy.cpu().numpy()
+            confs = res[0].boxes.conf.cpu().numpy()
+            ids = res[0].boxes.id.cpu().numpy() if res[0].boxes.id is not None else np.arange(len(xyxy))
+            for b, c, tid in zip(xyxy, confs, ids):
+                raw_dets.append((int(b[0]), int(b[1]), int(b[2]), int(b[3]), float(c), int(tid)))
+
+        # Multi-scale zoomed scan on the distant road across the lawn (past the white car)
+        if self.road_scan_enabled and w >= 960:
+            rx1, ry1 = int(w * 0.16), int(h * 0.42)
+            rx2, ry2 = int(w * 0.88), int(h * 0.63)
+            road_crop = frame[ry1:ry2, rx1:rx2]
+            if road_crop.size > 0:
+                r_res = model.predict(road_crop, classes=[0], conf=0.22, imgsz=960, verbose=False)
+                if r_res and r_res[0].boxes is not None and len(r_res[0].boxes) > 0:
+                    for idx, (b, c) in enumerate(zip(r_res[0].boxes.xyxy.cpu().numpy(), r_res[0].boxes.conf.cpu().numpy())):
+                        gx1, gy1 = rx1 + int(b[0]), ry1 + int(b[1])
+                        gx2, gy2 = rx1 + int(b[2]), ry1 + int(b[3])
+                        # Skip if already overlapping a full-frame detection
+                        dup = any(
+                            abs(((d[0] + d[2]) * 0.5) - ((gx1 + gx2) * 0.5)) < 30
+                            and abs(((d[1] + d[3]) * 0.5) - ((gy1 + gy2) * 0.5)) < 30
+                            for d in raw_dets
+                        )
+                        if not dup:
+                            raw_dets.append((gx1, gy1, gx2, gy2, float(c), 900 + idx))
 
         boxes_out: List[PersonBox] = []
         with self._lock:
             refs = list(self.ref_targets.values())
 
-        if res and res[0].boxes is not None and len(res[0].boxes) > 0:
-            xyxy = res[0].boxes.xyxy.cpu().numpy()
-            confs = res[0].boxes.conf.cpu().numpy()
-            ids = res[0].boxes.id.cpu().numpy() if res[0].boxes.id is not None else np.arange(len(xyxy))
+        for x1, y1, x2, y2, c, tid_int in raw_dets:
+            x1, y1 = max(0, x1), max(0, y1)
+            x2, y2 = min(w, x2), min(h, y2)
+            crop = frame[y1:y2, x1:x2]
 
-            for b, c, tid in zip(xyxy, confs, ids):
-                x1, y1, x2, y2 = [max(0, int(v)) for v in b]
-                x2, y2 = min(w, x2), min(h, y2)
-                tid_int = int(tid)
-                crop = frame[y1:y2, x1:x2]
+            # Match against uploaded reference photos
+            matched_name, best_score = "", 0.0
+            if refs and crop.size > 0:
+                sig = _extract_person_sig(crop)
+                for ref in refs:
+                    sc = _match_sig(sig, ref.sig)
+                    if sc > best_score:
+                        best_score = sc
+                        matched_name = ref.name
+                if best_score < 0.55:
+                    matched_name = ""
 
-                # Match against uploaded reference photos
-                matched_name, best_score = "", 0.0
-                if refs and crop.size > 0:
-                    sig = _extract_person_sig(crop)
-                    for ref in refs:
-                        sc = _match_sig(sig, ref.sig)
-                        if sc > best_score:
-                            best_score = sc
-                            matched_name = ref.name
-                    if best_score < 0.55:
-                        matched_name = ""
+            # Store multiple frames for each detected subject
+            if crop.size > 0:
+                with self._lock:
+                    gal = self.subjects.get(tid_int)
+                    if gal is None:
+                        gal = SubjectGallery(track_id=tid_int, name=matched_name or f"Subject #{tid_int}")
+                        self.subjects[tid_int] = gal
+                    gal.last_seen_ts = now
+                    if matched_name:
+                        gal.matched_name = matched_name
+                        gal.match_score = best_score
+                        gal.name = matched_name
+                    if now - gal.last_crop_ts >= 0.45:
+                        gal.last_crop_ts = now
+                        thumb = cv2.resize(crop, (128, 168))
+                        ok_c, c_buf = cv2.imencode(".jpg", thumb, [cv2.IMWRITE_JPEG_QUALITY, 82])
+                        if ok_c:
+                            gal.frames_jpg.append(c_buf.tobytes())
 
-                # Store multiple frames for each detected subject
-                if crop.size > 0:
-                    with self._lock:
-                        gal = self.subjects.get(tid_int)
-                        if gal is None:
-                            gal = SubjectGallery(track_id=tid_int, name=matched_name or f"Subject #{tid_int}")
-                            self.subjects[tid_int] = gal
-                        gal.last_seen_ts = now
-                        if matched_name:
-                            gal.matched_name = matched_name
-                            gal.match_score = best_score
-                            gal.name = matched_name
-                        if now - gal.last_crop_ts >= 0.45:
-                            gal.last_crop_ts = now
-                            thumb = cv2.resize(crop, (128, 168))
-                            ok_c, c_buf = cv2.imencode(".jpg", thumb, [cv2.IMWRITE_JPEG_QUALITY, 82])
-                            if ok_c:
-                                gal.frames_jpg.append(c_buf.tobytes())
-
-                boxes_out.append(
-                    PersonBox(
-                        track_id=tid_int,
-                        x1=x1, y1=y1, x2=x2, y2=y2,
-                        conf=float(c),
-                        cx=((x1 + x2) * 0.5) / w,
-                        cy=((y1 + y2) * 0.5) / h,
-                        matched_name=matched_name,
-                        match_score=best_score,
-                    )
+            boxes_out.append(
+                PersonBox(
+                    track_id=tid_int,
+                    x1=x1, y1=y1, x2=x2, y2=y2,
+                    conf=float(c),
+                    cx=((x1 + x2) * 0.5) / w,
+                    cy=((y1 + y2) * 0.5) / h,
+                    matched_name=matched_name,
+                    match_score=best_score,
                 )
+            )
 
         self.detections = boxes_out
 
@@ -431,9 +454,10 @@ class YoloFollower:
         pan_cmd, tilt_cmd = 0.0, 0.0
         if locked is not None:
             self.mode = "FOLLOWING"
+            target_zoom = 4.5 if ((locked.y2 - locked.y1) / max(1, h) < 0.14) else self.digital_zoom
             self.zoom_cx += (locked.cx - self.zoom_cx) * 0.35
             self.zoom_cy += (locked.cy - self.zoom_cy) * 0.35
-            self.zoom_scale += (self.digital_zoom - self.zoom_scale) * 0.25
+            self.zoom_scale += (target_zoom - self.zoom_scale) * 0.25
             err_x = locked.cx - 0.5
             err_y = 0.5 - locked.cy
             if abs(err_x) > self.deadzone:
