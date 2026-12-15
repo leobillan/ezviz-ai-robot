@@ -286,7 +286,7 @@ class YoloFollower:
                     contents.append(types.Part.from_bytes(data=r.raw_jpg, mime_type="image/jpeg"))
 
                 resp = client.models.generate_content(
-                    model="gemini-2.5-flash",
+                    model="gemini-3.5-flash-lite",
                     contents=contents,
                     config=types.GenerateContentConfig(max_output_tokens=90, temperature=0.3),
                 )
