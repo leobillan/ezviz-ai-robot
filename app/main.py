@@ -67,6 +67,7 @@ class TargetSettingsReq(BaseModel):
     target_name: Optional[str] = None
     auto_follow: Optional[bool] = None
     follow_speed: Optional[float] = None
+    main_zoom: Optional[float] = None
 
 
 class AlarmSettingsReq(BaseModel):
@@ -74,6 +75,8 @@ class AlarmSettingsReq(BaseModel):
     until_7am: Optional[bool] = None
     watch_zone_enabled: Optional[bool] = None
     gemini_api_key: Optional[str] = None
+    window_desc: Optional[str] = None
+    gemini_speak_mode: Optional[str] = None
 
 
 class NudgeReq(BaseModel):
@@ -176,6 +179,8 @@ async def target_settings(req: TargetSettingsReq) -> Dict[str, Any]:
         yolo.auto_follow = req.auto_follow
     if req.follow_speed is not None:
         yolo.follow_speed = max(0.2, min(1.0, float(req.follow_speed)))
+    if req.main_zoom is not None:
+        yolo.main_zoom = max(1.0, min(4.0, float(req.main_zoom)))
     return {"ok": True}
 
 
@@ -231,6 +236,10 @@ async def alarm_settings(req: AlarmSettingsReq) -> Dict[str, Any]:
         yolo.gemini_api_key = req.gemini_api_key.strip()
         cfg.gemini_api_key = yolo.gemini_api_key
         save_config(cfg)
+    if req.window_desc is not None:
+        yolo.window_desc = req.window_desc.strip() or "Glass windows in the center"
+    if req.gemini_speak_mode is not None:
+        yolo.gemini_speak_mode = req.gemini_speak_mode
     return {"ok": True}
 
 
@@ -270,6 +279,14 @@ async def stream_main() -> StreamingResponse:
 @app.get("/api/stream/zoom")
 async def stream_zoom() -> StreamingResponse:
     return StreamingResponse(_mjpeg_generator(True), media_type="multipart/x-mixed-replace; boundary=frame")
+
+
+@app.get("/api/follow/latest.jpg")
+async def follow_latest_photo() -> Response:
+    jpg = yolo.latest_follow_jpg or engine.get_zoom_jpeg() or engine.get_main_jpeg()
+    if not jpg:
+        raise HTTPException(status_code=404, detail="No follow photo yet")
+    return Response(content=jpg, media_type="image/jpeg")
 
 
 @app.get("/api/captures")

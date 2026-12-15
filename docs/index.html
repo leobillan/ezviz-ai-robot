@@ -78,7 +78,11 @@
     <section class="feeds">
       <div class="card">
         <div class="card-h">
-          <span>Main Window Feed (1080p — Click any person to follow)</span>
+          <span>Main Window Feed (1080p)</span>
+          <label style="display:flex;align-items:center;gap:6px;text-transform:none;">
+            Zoom <b id="lbl-mzoom">1.0</b>x
+            <input id="rng-mzoom" type="range" min="1.0" max="4.0" step="0.2" value="1.0" style="width:95px;" oninput="document.getElementById('lbl-mzoom').textContent=Number(this.value).toFixed(1)" onchange="pushMainZoom(this.value)" />
+          </label>
           <span id="ptz-cmd-readout">PTZ (0, 0)</span>
         </div>
         <div class="video-wrap" id="feed-wrap">
@@ -88,11 +92,11 @@
 
       <div class="card">
         <div class="card-h">
-          <span>Digital Zoom Follow Cam</span>
+          <span>Follow Target Photo (Snapshot)</span>
           <span id="zoom-readout">1.0x</span>
         </div>
         <div class="video-wrap">
-          <img id="zoom-feed" alt="Digital Zoom Feed" />
+          <img id="follow-photo" alt="Latest Follow Photo" />
         </div>
       </div>
     </section>
@@ -158,10 +162,19 @@
           <input id="chk-watchzone" type="checkbox" onchange="pushAlarmSettings()" />
         </label>
         <div class="row" style="margin-top:6px;">
-          <input id="gemini-key" type="password" placeholder="Gemini API Key (optional)" style="flex:1;" />
+          <input id="gemini-key" type="password" placeholder="Gemini API Key" style="flex:1;" />
+          <select id="gemini-speak-mode">
+            <option value="close">Speak when close</option>
+            <option value="always">Speak always</option>
+            <option value="matched">Speak on photo match</option>
+            <option value="off">Gemini silent</option>
+          </select>
+        </div>
+        <div class="row" style="margin-top:4px;">
+          <input id="window-desc" type="text" value="Glass windows in the center of the view" placeholder="Where the windows are..." style="flex:1;" />
           <button onclick="pushAlarmSettings()">Save AI</button>
         </div>
-        <div id="ai-summary" style="font-size:12px;color:var(--accent);min-height:18px;"></div>
+        <div id="ai-summary" style="font-size:12px;color:var(--accent);min-height:22px;padding:6px;background:#0a0d14;border-radius:6px;border:1px solid var(--border);">What Gemini sees will appear here...</div>
         <div class="dpad">
           <div></div><button onclick="nudge(0, 0.8)">▲</button><div></div>
           <button onclick="nudge(-0.8, 0)">◀</button><button onclick="ptzHome()">⌂</button><button onclick="nudge(0.8, 0)">▶</button>
@@ -200,35 +213,11 @@
     }
 
     function playLoudSirenAndScream(reason) {
-      const now = Date.now();
-      if (now - lastAlarmPlay < 4500) return;
-      lastAlarmPlay = now;
-      try {
-        const ctx = new (window.AudioContext || window.webkitAudioContext)();
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = "sawtooth";
-        gain.gain.value = 0.45;
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        const t = ctx.currentTime;
-        osc.frequency.setValueAtTime(680, t);
-        osc.frequency.linearRampToValueAtTime(1250, t + 0.35);
-        osc.frequency.linearRampToValueAtTime(680, t + 0.70);
-        osc.frequency.linearRampToValueAtTime(1250, t + 1.05);
-        osc.start(t);
-        osc.stop(t + 1.15);
-      } catch (_) {}
+      // Camera speaker handles the actual audio output (via pyezvizapi open_talk); UI shows visual alert only.
+    }
 
-      if ("speechSynthesis" in window) {
-        window.speechSynthesis.cancel();
-        const phrase = (reason && reason.includes("COME OUT")) ? "COME OUT! COME OUT!" : "PARTEZ! PARTEZ!";
-        const u = new SpeechSynthesisUtterance(phrase);
-        u.volume = 1.0;
-        u.rate = 1.15;
-        u.pitch = 1.1;
-        window.speechSynthesis.speak(u);
-      }
+    function pushMainZoom(val) {
+      api("/api/target/settings", "POST", { main_zoom: parseFloat(val) });
     }
 
     async function uploadTarget() {
@@ -283,7 +272,7 @@
       const password = document.getElementById("cam-code").value.trim();
       await api("/api/connect_auto", "POST", { source_mode, ip, password });
       document.getElementById("live-feed").src = `${API}/api/stream/main?t=${Date.now()}`;
-      document.getElementById("zoom-feed").src = `${API}/api/stream/zoom?t=${Date.now()}`;
+      document.getElementById("follow-photo").src = `${API}/api/follow/latest.jpg?t=${Date.now()}`;
     }
 
     document.getElementById("live-feed").addEventListener("click", (e) => {
@@ -297,10 +286,12 @@
         alarm_armed: document.getElementById("chk-alarm").checked,
         until_7am: document.getElementById("chk-7am").checked,
         watch_zone_enabled: document.getElementById("chk-watchzone").checked,
-        gemini_api_key: document.getElementById("gemini-key").value.trim()
+        gemini_api_key: document.getElementById("gemini-key").value.trim(),
+        window_desc: document.getElementById("window-desc").value.trim(),
+        gemini_speak_mode: document.getElementById("gemini-speak-mode").value
       });
     }
-    function testAlarm() { playLoudSirenAndScream("COME OUT! COME OUT!"); api("/api/alarm/test", "POST", {}); }
+    function testAlarm() { api("/api/alarm/test", "POST", {}); }
     function unlockTarget() { api("/api/target/unlock", "POST", {}); }
     function nudge(pan, tilt) { api("/api/ptz/nudge", "POST", { pan, tilt, duration: 0.35 }); }
     function ptzHome() { api("/api/ptz/home", "POST", {}); }
@@ -345,7 +336,11 @@
           ab.className = `badge ${t.alarm_armed ? "ok" : ""}`;
         }
 
-        if (t.ai_summary) document.getElementById("ai-summary").textContent = `Gemini: ${t.ai_summary}`;
+        if (t.ai_summary) document.getElementById("ai-summary").textContent = `Gemini sees: ${t.ai_summary}`;
+        if (t.follow_photo_ts && t.follow_photo_ts !== window._lastFollowTs) {
+          window._lastFollowTs = t.follow_photo_ts;
+          document.getElementById("follow-photo").src = `${API}/api/follow/latest.jpg?t=${t.follow_photo_ts}`;
+        }
         if (t.alerts && t.alerts.length) document.getElementById("alert-latest").textContent = `${t.alerts[0].ts} - ${t.alerts[0].reason}`;
         if (t.ptz_cmd) document.getElementById("ptz-cmd-readout").textContent = `PTZ (${t.ptz_cmd.pan}, ${t.ptz_cmd.tilt})`;
 
@@ -374,7 +369,7 @@
 
     if (localStorage.getItem("ez_email")) document.getElementById("ez-email").value = localStorage.getItem("ez_email");
     document.getElementById("live-feed").src = `${API}/api/stream/main`;
-    document.getElementById("zoom-feed").src = `${API}/api/stream/zoom`;
+    document.getElementById("follow-photo").src = `${API}/api/follow/latest.jpg`;
     api("/api/targets").then(d => renderRefs(d.targets || [])).catch(() => {});
     refreshCaptures();
     setInterval(refreshCaptures, 4500);

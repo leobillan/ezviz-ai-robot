@@ -14,6 +14,7 @@ from typing import Any, Deque, Dict, List, Optional, Tuple
 import cv2
 import numpy as np
 
+from .cam_speaker import speak_on_ezviz_camera
 from .capture import AutoCapture
 from .config import AppConfig
 from .ptz import PTZController
@@ -92,9 +93,12 @@ class YoloFollower:
         self.follow_speed: float = 0.9
         self.deadzone: float = 0.05
         self.digital_zoom: float = 2.4
+        self.main_zoom: float = 1.0
         self.zoom_cx: float = 0.5
         self.zoom_cy: float = 0.5
         self.zoom_scale: float = 1.0
+        self.latest_follow_jpg: Optional[bytes] = None
+        self.latest_follow_ts: float = 0.0
         self.capture = AutoCapture()
         self.detections: List[PersonBox] = []
         self.mode: str = "IDLE"
@@ -113,6 +117,8 @@ class YoloFollower:
         self.alarm_active_ts: float = 0.0
         self.last_alarm_reason: str = ""
         self.ai_summary: str = ""
+        self.window_desc: str = "Glass windows in the center of the view"
+        self.gemini_speak_mode: str = "close"  # always | close | matched | off
         self._last_gemini_ts: float = 0.0
         self._gemini_busy: bool = False
         self.gemini_api_key: str = cfg.gemini_api_key
@@ -230,16 +236,14 @@ class YoloFollower:
         self.last_alarm_reason = reason
         self.alerts.appendleft({"ts": datetime.now().strftime("%H:%M:%S"), "reason": reason})
 
-        # Speak "COME OUT! COME OUT!" / "PARTEZ! PARTEZ!" loudly on Mac speaker
+        # Speak directly out of the little EZVIZ camera speaker (NOT the computer)
         def _sound():
-            try:
-                subprocess.Popen(["say", "-r", "200", reason.split("(")[0].strip() or "COME OUT! COME OUT!"])
-            except Exception:
-                pass
-            # Also trigger EZVIZ camera alarm sound if connected
             client = self.ptz._cloud_client
             serial = self.ptz._cloud_serial
+            phrase = reason.split("(")[0].strip() or "COME OUT! COME OUT!"
+            lang = "fr" if "PARTEZ" in phrase.upper() else "en"
             if client and serial:
+                speak_on_ezviz_camera(client, serial, phrase, lang=lang)
                 try:
                     client.sound_alarm(serial)
                 except Exception:
@@ -247,7 +251,7 @@ class YoloFollower:
 
         threading.Thread(target=_sound, daemon=True).start()
 
-    def _maybe_gemini_analyze(self, frame: np.ndarray, locked: Optional[PersonBox]) -> None:
+    def _maybe_gemini_analyze(self, frame: np.ndarray, locked: Optional[PersonBox], is_close: bool) -> None:
         key = (self.gemini_api_key or os.environ.get("GEMINI_API_KEY", "")).strip()
         if not key or self._gemini_busy or (time.monotonic() - self._last_gemini_ts < 6.0):
             return
@@ -255,6 +259,9 @@ class YoloFollower:
         self._last_gemini_ts = time.monotonic()
         frame_copy = frame.copy()
         refs = list(self.ref_targets.values())
+        win_desc = self.window_desc
+        speak_mode = self.gemini_speak_mode
+        has_match = bool(locked and locked.matched_name)
 
         def _run():
             try:
@@ -266,7 +273,9 @@ class YoloFollower:
                 if not ok:
                     return
                 contents: List[Any] = [
-                    "Security camera at a window. Briefly state in 1 short sentence what the person is doing (and if they match any uploaded reference photo).",
+                    f"Security camera monitoring windows ({win_desc}). "
+                    "In 1 short sentence describe what you see (and if anyone matches a reference photo). "
+                    "If they are near the window, also add on a new line: SAY: <short 3-5 word warning>.",
                     types.Part.from_bytes(data=buf.tobytes(), mime_type="image/jpeg"),
                 ]
                 for r in refs[:2]:
@@ -276,9 +285,24 @@ class YoloFollower:
                 resp = client.models.generate_content(
                     model="gemini-2.5-flash",
                     contents=contents,
-                    config=types.GenerateContentConfig(max_output_tokens=70, temperature=0.3),
+                    config=types.GenerateContentConfig(max_output_tokens=90, temperature=0.3),
                 )
-                self.ai_summary = (resp.text or "").strip()
+                txt = (resp.text or "").strip()
+                say_line = ""
+                if "SAY:" in txt:
+                    parts = txt.split("SAY:", 1)
+                    self.ai_summary = parts[0].strip()
+                    say_line = parts[1].strip()
+                else:
+                    self.ai_summary = txt
+
+                can_speak = (
+                    (speak_mode == "always")
+                    or (speak_mode == "close" and is_close)
+                    or (speak_mode == "matched" and has_match)
+                )
+                if can_speak and say_line and self.ptz._cloud_client and self.ptz._cloud_serial:
+                    speak_on_ezviz_camera(self.ptz._cloud_client, self.ptz._cloud_serial, say_line, lang="en")
             except Exception as exc:
                 self.ai_summary = f"Gemini: {str(exc)[:60]}"
             finally:
@@ -398,7 +422,7 @@ class YoloFollower:
                     in_window = True
 
         if boxes_out and in_window:
-            self._maybe_gemini_analyze(frame, locked)
+            self._maybe_gemini_analyze(frame, locked, is_close)
             if self._is_armed_now():
                 who = locked.matched_name if (locked and locked.matched_name) else "Person"
                 phrase = "COME OUT! COME OUT!" if is_close else "PARTEZ! PARTEZ!"
@@ -426,11 +450,22 @@ class YoloFollower:
 
         zoom_frame = self._build_zoom_frame(frame)
         if boxes_out:
-            self.capture.snap_photos(frame, zoom_frame, self.target_name, cooldown=1.2 if is_close else 3.0)
+            snapped = self.capture.snap_photos(frame, zoom_frame, self.target_name, cooldown=1.2 if is_close else 3.0)
+            if snapped:
+                ok_f, buf_f = cv2.imencode(".jpg", zoom_frame, [cv2.IMWRITE_JPEG_QUALITY, 90])
+                if ok_f:
+                    self.latest_follow_jpg = buf_f.tobytes()
+                    self.latest_follow_ts = now
             self.capture.ensure_video(frame, self.target_name)
         self.capture.push_frame(frame, bool(boxes_out))
 
         hud = frame.copy()
+        if self.main_zoom > 1.03:
+            cw, ch = int(w / self.main_zoom), int(h / self.main_zoom)
+            cx_px, cy_px = int(self.zoom_cx * w), int(self.zoom_cy * h)
+            zx = max(0, min(w - cw, cx_px - cw // 2))
+            zy = max(0, min(h - ch, cy_px - ch // 2))
+            hud = cv2.resize(hud[zy : zy + ch, zx : zx + cw], (w, h), interpolation=cv2.INTER_LINEAR)
         if self.watch_zone_enabled:
             zx1, zy1, zx2, zy2 = self.watch_zone
             cv2.rectangle(hud, (int(zx1 * w), int(zy1 * h)), (int(zx2 * w), int(zy2 * h)), (0, 200, 255), 2)
@@ -474,6 +509,8 @@ class YoloFollower:
             "last_alarm_reason": self.last_alarm_reason,
             "is_close": is_close,
             "zoom": round(self.zoom_scale, 2),
+            "main_zoom": round(self.main_zoom, 2),
+            "follow_photo_ts": round(self.latest_follow_ts, 2),
             "alarm_armed": self._is_armed_now(),
             "until_7am": self.until_7am,
             "ai_summary": self.ai_summary,
