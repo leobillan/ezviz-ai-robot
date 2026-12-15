@@ -254,7 +254,7 @@ class MacMicWorker:
                     samples = np.frombuffer(data, dtype=np.int16).astype(np.float32)
                     rms = float(np.sqrt(np.mean(samples * samples))) if samples.size else 0.0
 
-                    if rms > 260.0:
+                    if rms > 420.0:
                         in_speech = True
                         silent_chunks = 0
                         speech_buf.extend(data)
