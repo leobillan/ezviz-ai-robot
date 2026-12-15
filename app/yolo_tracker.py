@@ -73,7 +73,7 @@ class YoloFollower:
                     "messages": [
                         {
                             "role": "system",
-                            "content": f"You are EMO, a cute playful little AI desk robot. What you currently see: {self.ai_summary}. Reply in 1-2 short, warm spoken sentences.",
+                            "content": f"You are EMO, a cute playful little AI desk robot. What you currently see: {self.ai_summary}. Reply in 1-2 short, warm spoken sentences. NEVER write *actions* in asterisks or say 'beep boop'.",
                         },
                         {"role": "user", "content": prompt_text},
                     ],

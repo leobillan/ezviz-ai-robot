@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import logging
+import re
 import shutil
 import subprocess
 import threading
@@ -14,6 +15,7 @@ from gtts import gTTS
 
 logger = logging.getLogger("ezviz.cam_speaker")
 _SPEAK_LOCK = threading.Lock()
+_SPEAK_COOLDOWN_UNTIL = 0.0
 
 
 def _parse_adts(adts: bytes) -> List[bytes]:
@@ -30,13 +32,21 @@ def _parse_adts(adts: bytes) -> List[bytes]:
     return frames
 
 
+def _clean_tts_text(text: str) -> str:
+    # Remove *stage directions* and "beep boop" text so gTTS never reads them aloud
+    cleaned = re.sub(r"\*[^*]+\*", " ", text or "")
+    cleaned = re.sub(r"\b(beep|boop|bweep|whirs?|chirps?)\b", " ", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    return cleaned or "Hello there!"
+
+
 def _text_to_gentle_adts(text: str, lang: str = "en") -> List[bytes]:
     """Converts text to a cute, pitched-up, softly muffled EMO-style little voice in 16kHz ADTS AAC."""
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         return []
     buf = io.BytesIO()
-    gTTS(text=text or "Hello!", lang=lang).write_to_fp(buf)
+    gTTS(text=_clean_tts_text(text), lang=lang).write_to_fp(buf)
     # Cute little chirp + pitched-up warm muffled voice (asetrate*1.28, atempo=0.84, lowpass=2400Hz)
     filter_complex = (
         "aevalsrc='0.12*sin(2*PI*(520+280*t*4)*t)*exp(-4*t)':s=16000:d=0.14[chirp];"
@@ -94,6 +104,8 @@ def speak_on_ezviz_camera(client, serial: str, text: str, lang: str = "en", **_k
         logger.warning("Camera speaker error: %s", exc)
         return False, str(exc)
     finally:
+        global _SPEAK_COOLDOWN_UNTIL
+        _SPEAK_COOLDOWN_UNTIL = time.monotonic() + 2.8
         _SPEAK_LOCK.release()
 
 
@@ -246,7 +258,7 @@ class MacMicWorker:
                     data = proc.stdout.read(chunk_bytes)
                     if not data:
                         break
-                    if _SPEAK_LOCK.locked():
+                    if _SPEAK_LOCK.locked() or time.monotonic() < _SPEAK_COOLDOWN_UNTIL:
                         speech_buf.clear()
                         in_speech = False
                         continue
@@ -254,7 +266,7 @@ class MacMicWorker:
                     samples = np.frombuffer(data, dtype=np.int16).astype(np.float32)
                     rms = float(np.sqrt(np.mean(samples * samples))) if samples.size else 0.0
 
-                    if rms > 420.0:
+                    if rms > 520.0:
                         in_speech = True
                         silent_chunks = 0
                         speech_buf.extend(data)
@@ -263,16 +275,19 @@ class MacMicWorker:
                         silent_chunks += 1
                         if silent_chunks >= 3 or len(speech_buf) > sr * 2 * 7:
                             if len(speech_buf) >= sr:  # >= 0.5s
-                                logger.info("MacMic captured %d bytes speech (rms=%.0f)", len(speech_buf), rms)
-                                wav_io = io.BytesIO()
-                                with wave.open(wav_io, "wb") as wf:
-                                    wf.setnchannels(1)
-                                    wf.setsampwidth(2)
-                                    wf.setframerate(sr)
-                                    wf.writeframes(bytes(speech_buf))
-                                reply = self._on_speech(wav_io.getvalue())
-                                if reply:
-                                    self._on_reply(reply)
+                                full_pcm = np.frombuffer(bytes(speech_buf), dtype=np.int16).astype(np.float32)
+                                overall_rms = float(np.sqrt(np.mean(full_pcm * full_pcm)))
+                                if overall_rms > 350.0:
+                                    logger.info("MacMic captured %d bytes speech (rms=%.0f)", len(speech_buf), overall_rms)
+                                    wav_io = io.BytesIO()
+                                    with wave.open(wav_io, "wb") as wf:
+                                        wf.setnchannels(1)
+                                        wf.setsampwidth(2)
+                                        wf.setframerate(sr)
+                                        wf.writeframes(bytes(speech_buf))
+                                    reply = self._on_speech(wav_io.getvalue())
+                                    if reply:
+                                        self._on_reply(reply)
                             speech_buf.clear()
                             silent_chunks = 0
                             in_speech = False
